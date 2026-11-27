@@ -16,11 +16,14 @@ Giao thức WebSocket (/ws), mọi tin nhắn là JSON có trường "type":
     restart     {}                        đấu người, ván đang dở: người bấm bị tính thua
     ready       {}                        đấu người: bật/tắt sẵn sàng; cả hai sẵn sàng thì ván bắt đầu
     respond     {accept: bool}            đối thủ trả lời yêu cầu đi lại (room.request)
+    chat        {channel, text}           gửi tin nhắn chat ("lobby" | "room", tối đa 300 ký tự)
   Ván đấu người kết thúc (thắng, hòa, hết giờ, rời phòng, bỏ ván) thì tính elo (Hub.rate).
     leave       {}
   server -> client
     joined      {room, side}              side = null: người xem
     state       {room: <Room.snapshot>}
+    chat        {channel, room?, message} tin nhắn chat mới ({id, name, text, at, admin})
+    chat_history {channel, room?, messages} lịch sử chat khi kết nối (lobby) hoặc vào phòng (room)
     error       {message}
 """
 
@@ -46,6 +49,7 @@ from xiangqi_game import XIANGQI_LEVELS
 from battleship_game import BATTLESHIP_LEVELS
 
 from . import auth, mines, sudoku
+from .chat import ChatStore
 from .game import MAX_SIZE, MIN_SIZE, GameError, Room, new_code
 from .games import GAMES
 
@@ -56,17 +60,20 @@ EMPTY_ROOM_TTL = 600  # giây: phòng không còn ai kết nối sẽ bị xóa
 
 
 class Client:
-    def __init__(self, ws, username):
+    def __init__(self, ws, username, is_admin=False):
         self.ws = ws
         self.room: Room | None = None
         self.token = username  # khóa ghế trong phòng
+        self.is_admin = is_admin
 
 
 class Hub:
     def __init__(self):
         self.rooms: dict[str, Room] = {}
         self.clients: dict[str, set[Client]] = {}
+        self.all_clients: set[Client] = set()
         self.bots: dict[str, Any] = {}
+        self.chat = ChatStore()
 
     # ---------- phòng ----------
     def create(self, client, msg):
@@ -115,6 +122,7 @@ class Hub:
     def remove(self, code):
         self.rooms.pop(code, None)
         self.clients.pop(code, None)
+        self.chat.drop_room(code)
         bot = self.bots.pop(code, None)
         if bot is not None:
             bot.close()
@@ -521,7 +529,9 @@ async def websocket(ws: WebSocket):
     if user is None:
         await ws.close(code=4401, reason="Bạn cần đăng nhập.")
         return
-    client = Client(ws, user["username"])
+    client = Client(ws, user["username"], bool(user.get("isAdmin")))
+    hub.all_clients.add(client)
+    await send(ws, {"type": "chat_history", "channel": "lobby", "messages": hub.chat.history("lobby")})
     try:
         while True:
             msg = await ws.receive_json()
@@ -536,7 +546,22 @@ async def websocket(ws: WebSocket):
     except Exception:
         log.exception("Lỗi kết nối WebSocket")
     finally:
+        hub.all_clients.discard(client)
         hub.leave(client)
+
+
+async def handle_chat(client, msg):
+    channel = msg.get("channel")
+    room_code = client.room.code if client.room else None
+    entry = hub.chat.add_message(channel, room_code, client.token, client.is_admin, msg.get("text"))
+    if channel == "lobby":
+        payload = {"type": "chat", "channel": "lobby", "message": entry}
+        targets = list(hub.all_clients)
+    else:
+        payload = {"type": "chat", "channel": "room", "room": room_code, "message": entry}
+        targets = list(hub.clients.get(room_code, ()))
+    for target in targets:
+        asyncio.create_task(send(target.ws, payload))
 
 
 async def handle(client, msg):
@@ -556,6 +581,9 @@ async def handle(client, msg):
         return
     if kind == "leave":
         hub.leave(client, give_up=True)
+        return
+    if kind == "chat":
+        await handle_chat(client, msg)
         return
     room = client.room
     if room is None:
@@ -598,7 +626,14 @@ async def handle(client, msg):
 
 
 async def joined(client, side):
-    await send(client.ws, {"type": "joined", "room": client.room.code, "side": side})
+    code = client.room.code
+    await send(client.ws, {"type": "joined", "room": code, "side": side})
+    await send(client.ws, {
+        "type": "chat_history",
+        "channel": "room",
+        "room": code,
+        "messages": hub.chat.history("room", code),
+    })
 
 
 if DIST.is_dir():

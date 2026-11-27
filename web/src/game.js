@@ -30,7 +30,10 @@ export const state = reactive({
   code: null,   // mã phòng đang ở
   room: null,   // trạng thái phòng do máy chủ gửi
   error: '',
+  chat: { lobby: [], room: [], unread: { lobby: 0, room: 0 } },
 })
+
+export const chatView = reactive({ open: false, channel: 'lobby' })
 
 let ws = null
 let retry = 0
@@ -74,6 +77,9 @@ export const register = (username, password) => api('/api/register', { username,
 export async function logout() {
   await api('/api/logout', {}).catch(() => {})
   state.user = state.code = state.room = null
+  state.chat.lobby = []
+  state.chat.room = []
+  state.chat.unread = { lobby: 0, room: 0 }
   ws?.close()
 }
 
@@ -110,6 +116,22 @@ function handle(msg) {
     }
     const elo = msg.room.players?.[String(msg.room.you)]?.elo  // elo mới sau mỗi ván
     if (elo != null && state.user) state.user.elo = elo
+  } else if (msg.type === 'chat_history') {
+    if (msg.channel === 'lobby') {
+      state.chat.lobby = msg.messages || []
+    } else if (msg.channel === 'room' && msg.room === state.code) {
+      state.chat.room = msg.messages || []
+    }
+  } else if (msg.type === 'chat') {
+    if (msg.channel === 'lobby') {
+      state.chat.lobby.push(msg.message)
+      if (state.chat.lobby.length > 100) state.chat.lobby.shift()
+      if (!(chatView.open && chatView.channel === 'lobby')) state.chat.unread.lobby++
+    } else if (msg.channel === 'room' && msg.room === state.code) {
+      state.chat.room.push(msg.message)
+      if (state.chat.room.length > 50) state.chat.room.shift()
+      if (!(chatView.open && chatView.channel === 'room')) state.chat.unread.room++
+    }
   } else if (msg.type === 'error') {
     showError(msg.message)
     // Vào phòng thất bại (mã sai, phòng đã bị xóa): quay lại sảnh.
@@ -143,13 +165,19 @@ function connect() {
 // ---------- phòng ----------
 export function createRoom(options) {
   state.room = null
+  state.chat.room = []
+  state.chat.unread.room = 0
   send({ type: 'create', ...options })
 }
 
 export function joinRoom(code) {
   code = String(code || '').trim().toUpperCase()
   if (!code) return
-  if (code !== state.code) state.room = null
+  if (code !== state.code) {
+    state.room = null
+    state.chat.room = []
+    state.chat.unread.room = 0
+  }
   state.code = code
   send({ type: 'join', room: code })
 }
@@ -157,9 +185,13 @@ export function joinRoom(code) {
 export function leaveRoom() {
   send({ type: 'leave' })
   state.code = state.room = null
+  state.chat.room = []
+  state.chat.unread.room = 0
   chooseGame(null)
   setRoomInUrl(null)
 }
+
+export const sendChat = (channel, text) => send({ type: 'chat', channel, text })
 
 export const move = (r, c) => send({ type: 'move', r, c })
 export const movePiece = (fr, fc, tr, tc) => send({ type: 'move_piece', fr, fc, tr, tc })
