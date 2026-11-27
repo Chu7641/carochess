@@ -17,6 +17,9 @@ Giao thức WebSocket (/ws), mọi tin nhắn là JSON có trường "type":
     ready       {}                        đấu người: bật/tắt sẵn sàng; cả hai sẵn sàng thì ván bắt đầu
     respond     {accept: bool}            đối thủ trả lời yêu cầu đi lại (room.request)
     chat        {channel, text}           gửi tin nhắn chat ("lobby" | "room", tối đa 300 ký tự)
+    challenge   {to, game, turnSeconds}   thách đấu người đang online (hết hạn sau 30 giây)
+    challenge_reply  {id, accept: bool}   người được thách nhận / từ chối; nhận thì cả hai vào phòng đấu người mới
+    challenge_cancel {id}                 người thách hủy lời thách
   Ván đấu người kết thúc (thắng, hòa, hết giờ, rời phòng, bỏ ván) thì tính elo (Hub.rate).
     leave       {}
   server -> client
@@ -24,6 +27,10 @@ Giao thức WebSocket (/ws), mọi tin nhắn là JSON có trường "type":
     state       {room: <Room.snapshot>}
     chat        {channel, room?, message} tin nhắn chat mới ({id, name, text, at, admin})
     chat_history {channel, room?, messages} lịch sử chat khi kết nối (lobby) hoặc vào phòng (room)
+    online      {users: [{name, status, room, game}]}  status: playing | waiting | bot | watching | idle
+    challenge   {id, from, to, game, turnSeconds, expiresIn}   lời thách gửi tới mình
+    challenge_sent   {id, from, to, game, turnSeconds, expiresIn}  lời thách mình đã gửi
+    challenge_closed {id, ..., reason}    accepted | declined | expired | cancelled | offline
     error       {message}
 """
 
@@ -49,6 +56,7 @@ from xiangqi_game import XIANGQI_LEVELS
 from battleship_game import BATTLESHIP_LEVELS
 
 from . import auth, mines, sudoku
+from .challenge import STATUS_ORDER, TTL as CHALLENGE_TTL, ChallengeStore, status_in
 from .chat import ChatStore
 from .game import MAX_SIZE, MIN_SIZE, GameError, Room, new_code
 from .games import GAMES
@@ -60,11 +68,15 @@ EMPTY_ROOM_TTL = 600  # giây: phòng không còn ai kết nối sẽ bị xóa
 
 
 class Client:
+    _seq = 0
+
     def __init__(self, ws, username, is_admin=False):
         self.ws = ws
         self.room: Room | None = None
         self.token = username  # khóa ghế trong phòng
         self.is_admin = is_admin
+        Client._seq += 1
+        self.seq = Client._seq  # kết nối mới hơn có số lớn hơn (nhận thách: đưa tab mới nhất vào phòng)
 
 
 class Hub:
@@ -74,6 +86,73 @@ class Hub:
         self.all_clients: set[Client] = set()
         self.bots: dict[str, Any] = {}
         self.chat = ChatStore()
+        self.challenges = ChallengeStore()
+        self._presence_timer = None
+        self._presence_loop = None
+        self._last_presence = None
+
+    # ---------- người đang online ----------
+    def online_users(self):
+        """Mỗi tài khoản một dòng (nhiều tab tính một), trạng thái bận nhất trong các tab."""
+        users = {}
+        for c in self.all_clients:
+            status = status_in(c.room, c.token)
+            cur = users.get(c.token)
+            if cur is None or STATUS_ORDER.index(status) < STATUS_ORDER.index(cur["status"]):
+                users[c.token] = {"name": c.token, "status": status,
+                                  "room": c.room.code if c.room else None,
+                                  "game": getattr(c.room, "game_type", None) if c.room else None}
+        return sorted(users.values(), key=lambda u: u["name"].lower())
+
+    def statuses(self):
+        return {u["name"]: u["status"] for u in self.online_users()}
+
+    def presence_changed(self):
+        """Gom thay đổi: gửi danh sách online tối đa 0,5 giây một lần và chỉ khi thật sự khác."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # gọi ngoài event loop (test dựng phòng trực tiếp): bỏ qua
+        # Hẹn giờ đặt trên một loop đã đóng (mỗi TestClient một loop) sẽ không bao giờ chạy: đặt lại.
+        if self._presence_timer is not None and self._presence_loop is loop:
+            return
+        self._presence_loop = loop
+        self._presence_timer = loop.call_later(0.5, self._send_presence)
+
+    def _send_presence(self):
+        self._presence_timer = None
+        users = self.online_users()
+        if users == self._last_presence:
+            return
+        self._last_presence = users
+        payload = {"type": "online", "users": users}
+        for c in list(self.all_clients):
+            asyncio.create_task(send(c.ws, payload))
+
+    def clients_of(self, name):
+        return [c for c in self.all_clients if c.token == name]
+
+    def tell(self, names, payload):
+        for name in names:
+            for c in self.clients_of(name):
+                asyncio.create_task(send(c.ws, payload))
+
+    def close_challenge(self, cid, reason):
+        ch = self.challenges.pending.pop(cid, None)
+        if ch is None:
+            return None
+        if ch["timer"] is not None:
+            ch["timer"].cancel()
+        self.tell({ch["from"], ch["to"]}, {"type": "challenge_closed", **ChallengeStore.public(ch), "reason": reason})
+        return ch
+
+    def user_offline(self, name):
+        """Tài khoản không còn tab nào: hủy các lời thách của họ hoặc gửi tới họ."""
+        if self.clients_of(name):
+            return
+        for cid, ch in list(self.challenges.pending.items()):
+            if name in (ch["from"], ch["to"]):
+                self.close_challenge(cid, "offline")
 
     # ---------- phòng ----------
     def create(self, client, msg):
@@ -153,6 +232,7 @@ class Hub:
             payload = {"type": "state", "room": room.snapshot(client.token, thinking)}
             asyncio.create_task(send(client.ws, payload))
         room.notice = ""
+        self.presence_changed()  # vào/rời phòng, ván bắt đầu/kết thúc làm đổi trạng thái online
 
     def rate(self, room):
         """Ván đấu người vừa kết thúc (thắng, thua, hòa, xin thua): tính elo đúng một lần."""
@@ -550,6 +630,13 @@ async def websocket(ws: WebSocket):
     client = Client(ws, user["username"], bool(user.get("isAdmin")))
     hub.all_clients.add(client)
     await send(ws, {"type": "chat_history", "channel": "lobby", "messages": hub.chat.history("lobby")})
+    await send(ws, {"type": "online", "users": hub.online_users()})
+    for ch in hub.challenges.pending.values():  # tab mới mở vẫn thấy lời thách đang chờ
+        if ch["to"] == client.token:
+            await send(ws, {"type": "challenge", **ChallengeStore.public(ch)})
+        elif ch["from"] == client.token:
+            await send(ws, {"type": "challenge_sent", **ChallengeStore.public(ch)})
+    hub.presence_changed()
     try:
         while True:
             msg = await ws.receive_json()
@@ -566,6 +653,49 @@ async def websocket(ws: WebSocket):
     finally:
         hub.all_clients.discard(client)
         hub.leave(client)
+        hub.user_offline(client.token)
+        hub.presence_changed()
+
+
+async def handle_challenge(client, kind, msg):
+    store = hub.challenges
+    if kind == "challenge":
+        ch = store.create(client.token, msg, hub.statuses())
+        loop = asyncio.get_running_loop()
+        ch["timer"] = loop.call_later(CHALLENGE_TTL, hub.close_challenge, ch["id"], "expired")
+        hub.tell([ch["to"]], {"type": "challenge", **ChallengeStore.public(ch)})
+        hub.tell([ch["from"]], {"type": "challenge_sent", **ChallengeStore.public(ch)})
+        return
+    cid = msg.get("id")
+    ch = store.pending.get(cid) if isinstance(cid, str) else None
+    if kind == "challenge_cancel":
+        if ch is None or ch["from"] != client.token:
+            raise GameError("Lời thách đấu không còn hiệu lực.")
+        hub.close_challenge(cid, "cancelled")
+        return
+    # challenge_reply
+    if ch is None or ch["to"] != client.token:
+        raise GameError("Lời thách đấu không còn hiệu lực.")
+    if msg.get("accept") is not True:
+        hub.close_challenge(cid, "declined")
+        return
+    sender = max(hub.clients_of(ch["from"]), key=lambda c: c.seq, default=None)
+    if sender is None:
+        hub.close_challenge(cid, "offline")
+        raise GameError(f"{ch['from']} đã thoát, không vào ván được.")
+    statuses = hub.statuses()
+    for name in (ch["from"], ch["to"]):
+        if statuses.get(name) == "playing":
+            hub.close_challenge(cid, "cancelled")
+            raise GameError(f"{name} đang trong một ván đấu khác.")
+    hub.close_challenge(cid, "accepted")
+    # Người thách tạo phòng (ngồi bên đi trước), người nhận vào bên còn lại.
+    side_a = hub.create(sender, {"game": ch["game"], "mode": "pvp", "turnSeconds": ch["turnSeconds"]})
+    room = sender.room
+    side_b = hub.join(client, room)
+    await joined(sender, side_a)
+    await joined(client, side_b)
+    hub.changed(room)
 
 
 async def handle_chat(client, msg):
@@ -602,6 +732,9 @@ async def handle(client, msg):
         return
     if kind == "chat":
         await handle_chat(client, msg)
+        return
+    if kind in ("challenge", "challenge_reply", "challenge_cancel"):
+        await handle_challenge(client, kind, msg)
         return
     room = client.room
     if room is None:

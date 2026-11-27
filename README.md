@@ -20,6 +20,7 @@ Nền tảng chơi nhiều trò chơi qua trình duyệt trong mạng LAN (hỗ 
 - **Sảnh chung dạng lưới ô (Hub):** Hiển thị toàn bộ phòng đang mở, lọc nhanh theo trò, ô nhập mã phòng trực tiếp, cùng ô "Tạo phòng" nổi bật mở hộp thoại 2 bước (chọn trò chơi và thiết lập thông số ván đấu).
 - **Bảng xếp hạng:** Theo dõi Top 50 Elo riêng cho từng trò đối kháng (Caro, Cờ vây, Cờ tướng, Hải chiến) và kỷ lục thời gian hoàn thành của các trò chơi một người (Dò mìn, Sudoku).
 - **Trò chuyện (Chat):** Khung chat nổi hỗ trợ 2 kênh sảnh chung và phòng chơi (kèm bảng chọn emoji), chỉ lưu lịch sử tạm thời trong bộ nhớ máy chủ (100 tin sảnh, 50 tin mỗi phòng).
+- **Người online và thách đấu:** Nút "👥 Online" ở sảnh liệt kê ai đang online và đang làm gì (rảnh, đang chơi, đấu máy, đang xem). Bấm "Thách đấu", chọn trò và thời gian mỗi lượt; người kia nhận thì cả hai vào ngay một phòng đấu người mới. Lời thách hết hạn sau 30 giây.
 - **Quản trị:** Trang quản trị cho admin duyệt/từ chối đăng ký, quản lý người dùng, phân quyền admin, đặt lại mật khẩu ngẫu nhiên, reset elo hoặc xóa tài khoản.
 - **Chơi qua mạng LAN & Đổi thiết bị:** Tải lại trang, mất kết nối hay đổi máy tính giữa ván thì đăng nhập lại sẽ tự động về đúng phòng và ghế đang ngồi. Giao diện tối ưu cho điện thoại di động và hỗ trợ chế độ tối (dark mode).
 
@@ -140,6 +141,7 @@ server/
   games.py            Đăng ký GameSpec cho các trò đối kháng
   bot_driver.py       Lớp ThreadedBotDriver điều khiển luồng bot dùng chung
   chat.py             Lưu lịch sử và chống spam cho chat sảnh / chat phòng trong bộ nhớ
+  challenge.py        Lời thách đấu (kiểm tra, chống spam, hết hạn) và trạng thái online
   solo.py             Lớp SoloSession và SoloManager cho các trò một người
   bot.py              Bot cờ caro chạy luồng nền, có nghĩ trước
   go_room.py, go_bot.py                 Phòng chơi và bot cờ vây
@@ -155,6 +157,8 @@ web/
   src/components/
     HubView.vue       Sảnh chung dạng lưới ô, thanh công cụ, hộp thoại tạo phòng 2 bước
     ChatWidget.vue    Khung chat nổi ở góc màn hình (kênh sảnh/phòng, bảng chọn emoji)
+    OnlinePanel.vue   Danh sách người online + gửi thách đấu (mở từ sảnh)
+    ChallengeToasts.vue  Lời thách đấu gửi tới mình, hiện ở mọi màn
     LeaderboardView.vue Bảng xếp hạng Elo và kỷ lục Dò mìn / Sudoku
     LoginView, AdminView, PasswordView
     GameView / CaroBoard (cờ caro)

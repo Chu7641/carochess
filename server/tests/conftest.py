@@ -56,3 +56,11 @@ def start(a, b):
     state_where(b, lambda r: r["started"])
     return state_where(a, lambda r: r["started"])
 
+
+
+def next_msg(ws):
+    """Tin kế tiếp, bỏ qua tin "online" (danh sách người online được máy chủ đẩy bất cứ lúc nào)."""
+    while True:
+        msg = ws.receive_json()
+        if msg.get("type") != "online":
+            return msg

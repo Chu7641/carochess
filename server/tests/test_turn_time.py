@@ -2,7 +2,7 @@
 
 from caro_game import EMPTY, X
 from server.app import hub
-from server.tests.conftest import account, receive_until, start, state_where
+from server.tests.conftest import account, receive_until, start, state_where, next_msg
 
 
 def test_turn_time_default_30(client):
@@ -77,7 +77,7 @@ def test_turn_time_invalid_values_rejected(client):
         receive_until(a, lambda m: m["type"] == "chat_history")
         for bad in ([], {}, None, "30", True, False, 10, -5, 999):
             a.send_json({"type": "create", "mode": "pvp", "rows": 9, "cols": 9, "turnSeconds": bad})
-            err = a.receive_json()
+            err = next_msg(a)
             assert err["type"] == "error"
 
         # Kết nối vẫn hoạt động sau khi gửi dữ liệu sai

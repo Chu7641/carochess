@@ -31,6 +31,9 @@ export const state = reactive({
   room: null,   // trạng thái phòng do máy chủ gửi
   error: '',
   chat: { lobby: [], room: [], unread: { lobby: 0, room: 0 } },
+  online: [],     // [{name, status, room, game}] người đang online
+  challenges: [], // lời thách gửi tới mình: {id, from, game, turnSeconds, expiresAt}
+  outgoing: [],   // lời thách mình đã gửi, đang chờ trả lời
 })
 
 export const chatView = reactive({ open: false, channel: 'lobby' })
@@ -80,6 +83,9 @@ export async function logout() {
   state.chat.lobby = []
   state.chat.room = []
   state.chat.unread = { lobby: 0, room: 0 }
+  state.online = []
+  state.challenges = []
+  state.outgoing = []
   ws?.close()
 }
 
@@ -107,6 +113,12 @@ function setRoomInUrl(code) {
 
 function handle(msg) {
   if (msg.type === 'joined') {
+    if (msg.room !== state.code) {
+      // Máy chủ có thể đưa vào phòng mới (vd nhận thách đấu): bỏ trạng thái của phòng cũ.
+      state.room = null
+      state.chat.room = []
+      state.chat.unread.room = 0
+    }
     state.code = msg.room
     setRoomInUrl(msg.room)
   } else if (msg.type === 'state') {
@@ -137,6 +149,20 @@ function handle(msg) {
       if (state.chat.room.length > 50) state.chat.room.shift()
       if (!(chatView.open && chatView.channel === 'room')) state.chat.unread.room++
     }
+  } else if (msg.type === 'online') {
+    state.online = msg.users || []
+  } else if (msg.type === 'challenge' || msg.type === 'challenge_sent') {
+    const list = msg.type === 'challenge' ? state.challenges : state.outgoing
+    if (!list.some((c) => c.id === msg.id)) {
+      list.push({ ...msg, expiresAt: Date.now() + (msg.expiresIn || 0) * 1000 })
+    }
+  } else if (msg.type === 'challenge_closed') {
+    state.challenges = state.challenges.filter((c) => c.id !== msg.id)
+    const mine = state.outgoing.some((c) => c.id === msg.id)
+    state.outgoing = state.outgoing.filter((c) => c.id !== msg.id)
+    const why = { declined: 'đã từ chối lời thách đấu.', expired: 'không trả lời, lời thách đã hết hạn.',
+                  offline: 'đã thoát, lời thách bị hủy.' }[msg.reason]
+    if (mine && why) showError(`${msg.to} ${why}`)
   } else if (msg.type === 'error') {
     showError(msg.message)
     // Vào phòng thất bại (mã sai, phòng đã bị xóa): quay lại sảnh.
@@ -197,6 +223,9 @@ export function leaveRoom() {
 }
 
 export const sendChat = (channel, text) => send({ type: 'chat', channel, text })
+export const challenge = (to, game, turnSeconds) => send({ type: 'challenge', to, game, turnSeconds })
+export const replyChallenge = (id, accept) => send({ type: 'challenge_reply', id, accept })
+export const cancelChallenge = (id) => send({ type: 'challenge_cancel', id })
 
 export const move = (r, c) => send({ type: 'move', r, c })
 export const movePiece = (fr, fc, tr, tc) => send({ type: 'move_piece', fr, fc, tr, tc })

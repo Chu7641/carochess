@@ -4,7 +4,7 @@ import pytest
 
 from server import chat as chat_mod
 from server.app import hub
-from server.tests.conftest import account, login, receive_until, state_where
+from server.tests.conftest import account, login, receive_until, state_where, next_msg
 
 
 @pytest.fixture(autouse=True)
@@ -77,7 +77,7 @@ def test_room_chat_isolation_spectator_and_history(client):
 
         # Gửi 1 tin lobby cho out để kiểm tra out không hề nhận tin room trước đó
         a.send_json({"type": "chat", "channel": "lobby", "text": "ping"})
-        got_out = out.receive_json()
+        got_out = next_msg(out)
         assert got_out["type"] == "chat"
         assert got_out["channel"] == "lobby"
         assert got_out["message"]["text"] == "ping"
@@ -90,22 +90,22 @@ def test_chat_invalid_inputs_and_channels(client):
 
         # Chưa vào phòng mà chat room
         ws.send_json({"type": "chat", "channel": "room", "text": "hello"})
-        err = ws.receive_json()
+        err = next_msg(ws)
         assert err["type"] == "error"
 
         # Channel lạ
         ws.send_json({"type": "chat", "channel": "global", "text": "hello"})
-        assert ws.receive_json()["type"] == "error"
+        assert next_msg(ws)["type"] == "error"
 
         # Text rác các kiểu
         for bad in ([], {}, 123, None, "", "   \n\t  ", "a" * 301):
             ws.send_json({"type": "chat", "channel": "lobby", "text": bad})
-            res = ws.receive_json()
+            res = next_msg(ws)
             assert res["type"] == "error"
 
         # Kết nối vẫn hoạt động bình thường sau hàng loạt lỗi
         ws.send_json({"type": "chat", "channel": "lobby", "text": "vẫn sống"})
-        ok = ws.receive_json()
+        ok = next_msg(ws)
         assert ok["type"] == "chat"
         assert ok["message"]["text"] == "vẫn sống"
 
@@ -120,18 +120,18 @@ def test_chat_rate_limit(client, monkeypatch):
 
         for i in range(5):
             ws.send_json({"type": "chat", "channel": "lobby", "text": f"tin {i}"})
-            assert ws.receive_json()["type"] == "chat"
+            assert next_msg(ws)["type"] == "chat"
 
         # Tin thứ 6 trong vòng 10 giây bị từ chối
         ws.send_json({"type": "chat", "channel": "lobby", "text": "tin 5"})
-        err = ws.receive_json()
+        err = next_msg(ws)
         assert err["type"] == "error"
         assert "nhanh" in err["message"]
 
         # Sau 10 giây lại gửi được
         now[0] += 10.1
         ws.send_json({"type": "chat", "channel": "lobby", "text": "tin sau"})
-        assert ws.receive_json()["type"] == "chat"
+        assert next_msg(ws)["type"] == "chat"
 
 
 def test_chat_cannot_spoof_name_or_admin(client):
@@ -143,7 +143,7 @@ def test_chat_cannot_spoof_name_or_admin(client):
         receive_until(adm, lambda m: m["type"] == "chat_history")
 
         ws.send_json({"type": "chat", "channel": "lobby", "text": "hi", "name": "admin", "admin": True})
-        msg = ws.receive_json()
+        msg = next_msg(ws)
         assert msg["message"]["name"] == "real_user"
         assert msg["message"]["admin"] is False
 
@@ -164,7 +164,7 @@ def test_chat_history_limits_and_room_cleanup(client, monkeypatch):
         for i in range(105):
             t[0] += 3.0
             ws.send_json({"type": "chat", "channel": "lobby", "text": f"L{i}"})
-            ws.receive_json()
+            next_msg(ws)
         assert len(hub.chat.lobby) == 100
         assert hub.chat.lobby[0]["text"] == "L5"
         assert hub.chat.lobby[-1]["text"] == "L104"
@@ -194,7 +194,7 @@ def test_chat_emoji_message(client):
     with client.websocket_connect("/ws", headers=h) as ws:
         receive_until(ws, lambda m: m["type"] == "chat_history")
         ws.send_json({"type": "chat", "channel": "lobby", "text": "👍🔥🎉"})
-        res = ws.receive_json()
+        res = next_msg(ws)
         assert res["type"] == "chat"
         assert res["message"]["text"] == "👍🔥🎉"
 

@@ -14,6 +14,7 @@ import LeaderboardView from './components/LeaderboardView.vue'
 import AdminView from './components/AdminView.vue'
 import PasswordView from './components/PasswordView.vue'
 import ChatWidget from './components/ChatWidget.vue'
+import ChallengeToasts from './components/ChallengeToasts.vue'
 
 // Link mời dạng /?room=ABCD: vào thẳng phòng đó ngay khi đăng nhập xong.
 const invite = new URLSearchParams(location.search).get('room')
@@ -97,6 +98,7 @@ onMounted(checkSession)
     <HubView v-else />
   </main>
   <ChatWidget v-if="state.user" />
+  <ChallengeToasts v-if="state.user" />
   <Transition name="toast">
     <div v-if="state.error" class="toast" role="alert">{{ state.error }}</div>
   </Transition>

@@ -6,6 +6,7 @@ import CreateCaro from './create/CreateCaro.vue'
 import CreateGo from './create/CreateGo.vue'
 import CreateXiangqi from './create/CreateXiangqi.vue'
 import CreateBattleship from './create/CreateBattleship.vue'
+import OnlinePanel from './OnlinePanel.vue'
 
 const ROOM_GAMES = GAMES.filter((g) => g.kind === 'room')
 const SOLO_GAMES = GAMES.filter((g) => g.kind === 'solo')
@@ -34,6 +35,7 @@ const rooms = ref([])
 
 // Hộp thoại tạo phòng
 const showModal = ref(false)
+const showOnline = ref(false)
 const modalStep = ref(1) // 1: Chọn công cụ, 2: Thiết lập
 const modalCardRef = ref(null)
 
@@ -196,6 +198,11 @@ const currentTool = computed(() => getGameDef(selectedGame.value))
           </button>
         </form>
 
+        <!-- Người đang online + thách đấu -->
+        <button type="button" class="btn hub-online-btn" @click="showOnline = !showOnline">
+          👥 Online ({{ state.online.length }})
+        </button>
+
         <!-- Nút Bảng xếp hạng -->
         <button
           type="button"
@@ -206,6 +213,8 @@ const currentTool = computed(() => getGameDef(selectedGame.value))
         </button>
       </div>
     </div>
+
+    <OnlinePanel v-if="showOnline" @close="showOnline = false" />
 
     <!-- LƯỚI Ô -->
     <div class="hub-grid">

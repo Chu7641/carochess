@@ -28,6 +28,8 @@ giao diện Vue 3 + Vite (`web/src/`), tài khoản SQLite (`server/auth.py`).
 - Logic mới không tầm thường thì thêm test trong `server/tests/`: test nằm theo từng file trò
   (`test_caro.py`, `test_go.py`, `test_xiangqi.py`, `test_battleship.py`, `test_mines.py`, `test_sudoku.py`...);
   helper dùng chung nằm ở `server/tests/conftest.py` (fixture `client`, hàm `account()`, `login()`, `start()`...).
+  Máy chủ tự đẩy tin `online` (danh sách người online) bất cứ lúc nào: trong test WebSocket KHÔNG đọc tin liền nhau bằng
+  `ws.receive_json()` mà dùng `next_msg(ws)` (bỏ qua tin online) hoặc `receive_until(ws, ...)` theo loại tin.
   Khi thêm trò mới thì tạo file `test_<trò>.py` riêng.
 
 ## Thêm trò mới
