@@ -1,3 +1,4 @@
+from contextlib import closing
 """Kiểm tra API bảng xếp hạng Elo (/api/leaderboard)."""
 
 import sqlite3
@@ -21,7 +22,7 @@ def test_leaderboard_sorting_and_unapproved_filtered(client, tmp_path, monkeypat
     client.post("/api/register", json={"username": "unapproved_user", "password": "matkhau1"})
 
     # Điều chỉnh trực tiếp elo trong bảng elo_ratings
-    with sqlite3.connect(auth.Path(auth.os.environ["CARO_DB"])) as db:
+    with closing(sqlite3.connect(auth.Path(auth.os.environ["CARO_DB"]))) as db, db:
         for name, elo_val in (("alice", 1200), ("bob", 1100), ("charlie", 1100), ("unapproved_user", 2000)):
             uid = db.execute("SELECT id FROM users WHERE username = ?", (name,)).fetchone()[0]
             db.execute(
@@ -61,7 +62,7 @@ def test_leaderboard_me_outside_top(client):
     # Đăng nhập vào user_14
     h_14 = login(client, "user_14", "matkhau1")
     # Cho các user có ít nhất 1 ván trong elo_ratings để xuất hiện trên bảng xếp hạng
-    with sqlite3.connect(auth.Path(auth.os.environ["CARO_DB"])) as db:
+    with closing(sqlite3.connect(auth.Path(auth.os.environ["CARO_DB"]))) as db, db:
         db.row_factory = sqlite3.Row
         for row in db.execute("SELECT id FROM users WHERE username LIKE 'user_%'").fetchall():
             db.execute(

@@ -1,3 +1,4 @@
+from contextlib import closing
 """Kiểm thử Elo riêng cho từng trò đối kháng (caro, go, xiangqi, battleship)."""
 
 import sqlite3
@@ -54,7 +55,7 @@ def test_elo_migration_from_old_db_is_idempotent(tmp_path, monkeypatch):
     monkeypatch.setenv("ADMIN_PASSWORD", "admin-secret")
 
     # Dựng DB kiểu cũ không có bảng elo_ratings
-    with sqlite3.connect(db_path) as db:
+    with closing(sqlite3.connect(db_path)) as db, db:
         db.executescript("""
             CREATE TABLE users (
                 id INTEGER PRIMARY KEY,
@@ -83,7 +84,7 @@ def test_elo_migration_from_old_db_is_idempotent(tmp_path, monkeypatch):
     # Chạy lần 2 không nhân đôi và không lỗi
     auth.init()
 
-    with sqlite3.connect(db_path) as db:
+    with closing(sqlite3.connect(db_path)) as db, db:
         pro_rows = db.execute("SELECT game, elo, games FROM elo_ratings WHERE user_id = 1").fetchall()
         newbie_rows = db.execute("SELECT game, elo FROM elo_ratings WHERE user_id = 2").fetchall()
 
@@ -144,6 +145,6 @@ def test_reset_elo_and_delete_user_clean_elo_ratings(client):
     uid_binh = user_id(client, admin, "rst_binh")
     del_res = client.post(f"/api/admin/users/{uid_binh}/delete", headers=admin)
     assert del_res.status_code == 200
-    with sqlite3.connect(Path(auth.os.environ["CARO_DB"])) as db:
+    with closing(sqlite3.connect(Path(auth.os.environ["CARO_DB"]))) as db, db:
         leftover = db.execute("SELECT COUNT(*) FROM elo_ratings WHERE user_id = ?", (uid_binh,)).fetchone()[0]
     assert leftover == 0
