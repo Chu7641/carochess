@@ -331,6 +331,21 @@ ADMIN_ACTIONS = {"approve": auth.approve, "reject": auth.reject, "make-admin": a
                  "reset-elo": auth.reset_elo}
 
 
+class NewUser(BaseModel):
+    username: str
+    password: str | None = None  # trống: máy chủ sinh ngẫu nhiên
+    admin: bool = False
+
+
+@app.post("/api/admin/users")
+def admin_create_user(body: NewUser, admin=Depends(current_admin)):
+    try:
+        password = auth.create_user(body.username, body.password, body.admin)
+    except auth.AuthError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"username": body.username.strip(), "password": password}
+
+
 @app.post("/api/admin/users/{user_id}/{action}")
 def admin_action(user_id: int, action: str, admin=Depends(current_admin)):
     if action not in ADMIN_ACTIONS:

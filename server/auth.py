@@ -139,8 +139,7 @@ def change_password(user_id, current, new, keep_token):
         db.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user_id, keep_token))
 
 
-def register(username, password):
-    """Tạo tài khoản chờ duyệt; chỉ đăng nhập được sau khi admin phê duyệt."""
+def _insert_user(username, password, approved, is_admin=False):
     username = str(username or "").strip()
     password = str(password or "")
     if not USERNAME_RE.fullmatch(username):
@@ -148,10 +147,23 @@ def register(username, password):
     _check_password(password)
     try:
         with closing(_db()) as db, db:
-            db.execute("INSERT INTO users (username, password, created, approved) VALUES (?, ?, ?, 0)",
-                       (username, _hash(password), time.time()))
+            db.execute("INSERT INTO users (username, password, created, approved, is_admin) VALUES (?, ?, ?, ?, ?)",
+                       (username, _hash(password), time.time(), int(approved), int(is_admin)))
     except sqlite3.IntegrityError as exc:
         raise AuthError("Tên đăng nhập đã có người dùng.") from exc
+
+
+def register(username, password):
+    """Tạo tài khoản chờ duyệt; chỉ đăng nhập được sau khi admin phê duyệt."""
+    _insert_user(username, password, approved=False)
+
+
+def create_user(username, password=None, is_admin=False):
+    """Admin tạo tài khoản đã duyệt sẵn. Không nhập mật khẩu thì sinh ngẫu nhiên; trả mật khẩu cho admin."""
+    if not password:
+        password = secrets.token_urlsafe(8)
+    _insert_user(username, password, approved=True, is_admin=is_admin)
+    return password
 
 
 def login(username, password):

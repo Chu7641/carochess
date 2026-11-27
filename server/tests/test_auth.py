@@ -86,3 +86,30 @@ def test_websocket_requires_login(client):
             ws.receive_json()
     assert closed.value.code == 4401
 
+
+
+def test_admin_creates_account(client):
+    admin = login(client, "admin", "admin-secret")
+    # Nhập mật khẩu: đăng nhập được ngay, không cần duyệt
+    res = client.post("/api/admin/users", json={"username": "taomoi", "password": "matkhau9"}, headers=admin)
+    assert res.status_code == 200, res.text
+    assert res.json() == {"username": "taomoi", "password": "matkhau9"}
+    me = client.get("/api/me", headers=login(client, "taomoi", "matkhau9")).json()
+    assert me["username"] == "taomoi" and not me["isAdmin"]
+
+    # Để trống mật khẩu + quyền admin: máy chủ sinh mật khẩu, tài khoản là admin
+    res = client.post("/api/admin/users", json={"username": "quanly2", "admin": True}, headers=admin)
+    generated = res.json()["password"]
+    assert res.status_code == 200 and len(generated) >= 8
+    assert client.get("/api/me", headers=login(client, "quanly2", generated)).json()["isAdmin"]
+
+    # Trùng tên, tên/mật khẩu sai quy tắc, sai kiểu -> 400/422, không 500
+    for body in ({"username": "taomoi"}, {"username": "ab"}, {"username": "co dau cach"},
+                 {"username": "hople", "password": "123"}, {"username": ["x"]}, {}):
+        assert client.post("/api/admin/users", json=body, headers=admin).status_code in (400, 422), body
+
+    # Người thường và người chưa đăng nhập không tạo được
+    client.cookies.clear()
+    assert client.post("/api/admin/users", json={"username": "lau"}).status_code == 401
+    user = account(client, "thuong1")
+    assert client.post("/api/admin/users", json={"username": "lau"}, headers=user).status_code == 403
