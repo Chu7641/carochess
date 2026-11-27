@@ -2,7 +2,24 @@
 import { onMounted, ref, watch } from 'vue'
 import { state } from '../game.js'
 
+const ELO_GAMES = [
+  { id: 'caro', name: 'Cờ caro' },
+  { id: 'go', name: 'Cờ vây' },
+  { id: 'xiangqi', name: 'Cờ tướng' },
+  { id: 'battleship', name: 'Hải chiến' },
+]
+
+function loadEloGame() {
+  try {
+    const saved = localStorage.getItem('caro.lb_elo_game')
+    return ELO_GAMES.some((g) => g.id === saved) ? saved : 'caro'
+  } catch {
+    return 'caro'
+  }
+}
+
 const activeTab = ref('elo') // 'elo' | 'minesweeper' | 'sudoku'
+const eloGame = ref(loadEloGame())
 const soloLevel = ref('easy')
 
 const eloData = ref({ elo: [], me: null })
@@ -12,7 +29,7 @@ const loading = ref(false)
 async function fetchElo() {
   loading.value = true
   try {
-    const res = await fetch('/api/leaderboard')
+    const res = await fetch(`/api/leaderboard?game=${eloGame.value}`)
     if (res.ok) eloData.value = await res.json()
   } catch { /* lỗi kết nối */ }
   finally { loading.value = false }
@@ -36,6 +53,11 @@ function loadCurrent() {
 watch(activeTab, () => {
   soloLevel.value = 'easy'
   loadCurrent()
+})
+
+watch(eloGame, (val) => {
+  try { localStorage.setItem('caro.lb_elo_game', val) } catch { /* ẩn danh */ }
+  if (activeTab.value === 'elo') fetchElo()
 })
 
 watch(soloLevel, () => {
@@ -66,8 +88,20 @@ function formatSeconds(ms) {
           </button>
         </div>
 
+        <!-- Chọn trò cho Elo -->
+        <div v-if="activeTab === 'elo'" class="segmented game-selector">
+          <button
+            v-for="g in ELO_GAMES"
+            :key="g.id"
+            :class="{ active: eloGame === g.id }"
+            @click="eloGame = g.id"
+          >
+            {{ g.name }}
+          </button>
+        </div>
+
         <!-- Mức độ cho Dò mìn và Sudoku -->
-        <div v-if="activeTab !== 'elo'" class="segmented level-selector">
+        <div v-else class="segmented level-selector">
           <button :class="{ active: soloLevel === 'easy' }" @click="soloLevel = 'easy'">Dễ</button>
           <button :class="{ active: soloLevel === 'medium' }" @click="soloLevel = 'medium'">Vừa</button>
           <button :class="{ active: soloLevel === 'hard' }" @click="soloLevel = 'hard'">Khó</button>
@@ -78,8 +112,8 @@ function formatSeconds(ms) {
     <!-- Bảng Elo -->
     <div v-if="activeTab === 'elo'" class="card content-card">
       <div class="card-title">
-        <h2>🏆 Bảng xếp hạng điểm Elo đối kháng (Top 50)</h2>
-        <span class="small muted">Tính theo các ván thắng/thua ở Caro, Cờ vây, Cờ tướng, Hải chiến</span>
+        <h2>🏆 Bảng xếp hạng Elo {{ ELO_GAMES.find((g) => g.id === eloGame)?.name }} (Top 50)</h2>
+        <span class="small muted">Chỉ tính tài khoản đã có ván đấu ở trò này</span>
       </div>
 
       <div v-if="loading" class="loading muted">Đang tải bảng xếp hạng…</div>

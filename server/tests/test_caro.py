@@ -261,7 +261,7 @@ def test_elo_after_win_and_resign(client):
         assert room["you"] == X  # đổi bên tiếp
 
     assert client.get("/api/me", headers=an).json()["elo"] > 1016
-    assert client.get("/api/me", headers=binh).json()["elo"] < 984
+    assert client.get("/api/me", headers=binh).json()["elos"]["caro"] < 984
 
     admin = login(client, "admin", "admin-secret")
     reset = client.post(f"/api/admin/users/{user_id(client, admin, 'binh')}/reset-elo", headers=admin)
@@ -288,7 +288,7 @@ def test_leaving_frees_seat_and_player_can_come_back(client):
         assert room["players"][str(O)]["elo"] == 1016
         assert "rời phòng, bị tính thua" in room["notice"]
         assert client.get("/api/rooms", headers=binh).json()[0]["status"] == "waiting"
-        assert client.get("/api/me", headers=an).json()["elo"] == 984
+        assert client.get("/api/me", headers=an).json()["elos"]["caro"] == 984
 
         a.send_json({"type": "join", "room": code})  # quay lại ghế trống, rồi mở ván mới
         assert receive_until(a, lambda m: m["type"] == "joined")["side"] == X

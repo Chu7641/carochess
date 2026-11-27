@@ -20,13 +20,14 @@ def test_leaderboard_sorting_and_unapproved_filtered(client, tmp_path, monkeypat
     # Tạo một tài khoản chưa được duyệt
     client.post("/api/register", json={"username": "unapproved_user", "password": "matkhau1"})
 
-    # Điều chỉnh trực tiếp elo trong db
+    # Điều chỉnh trực tiếp elo trong bảng elo_ratings
     with sqlite3.connect(auth.Path(auth.os.environ["CARO_DB"])) as db:
-        db.execute("UPDATE users SET elo = 1200 WHERE username = 'alice'")
-        db.execute("UPDATE users SET elo = 1100 WHERE username = 'bob'")
-        db.execute("UPDATE users SET elo = 1100 WHERE username = 'charlie'")
-        # unapproved có elo cao hơn nhưng chưa được duyệt
-        db.execute("UPDATE users SET elo = 2000 WHERE username = 'unapproved_user'")
+        for name, elo_val in (("alice", 1200), ("bob", 1100), ("charlie", 1100), ("unapproved_user", 2000)):
+            uid = db.execute("SELECT id FROM users WHERE username = ?", (name,)).fetchone()[0]
+            db.execute(
+                "INSERT INTO elo_ratings (user_id, game, elo, games) VALUES (?, 'caro', ?, 1)",
+                (uid, elo_val),
+            )
         db.commit()
 
     # Kiểm tra leaderboard khi đăng nhập bằng bob
@@ -59,12 +60,18 @@ def test_leaderboard_me_outside_top(client):
 
     # Đăng nhập vào user_14
     h_14 = login(client, "user_14", "matkhau1")
-    # Gọi hàm auth.elo_leaderboard trực tiếp với limit=5 để kiểm tra trường hợp me ngoài top
+    # Cho các user có ít nhất 1 ván trong elo_ratings để xuất hiện trên bảng xếp hạng
     with sqlite3.connect(auth.Path(auth.os.environ["CARO_DB"])) as db:
         db.row_factory = sqlite3.Row
+        for row in db.execute("SELECT id FROM users WHERE username LIKE 'user_%'").fetchall():
+            db.execute(
+                "INSERT INTO elo_ratings (user_id, game, elo, games) VALUES (?, 'caro', 1000, 1)",
+                (row["id"],),
+            )
         uid_14 = db.execute("SELECT id FROM users WHERE username = 'user_14'").fetchone()["id"]
+        db.commit()
 
-    res = auth.elo_leaderboard(uid_14, limit=5)
+    res = auth.elo_leaderboard(uid_14, game="caro", limit=5)
     assert len(res["elo"]) == 5
     # user_14 không nằm trong top 5 nhưng me vẫn có rank và elo đầy đủ
     assert res["me"] is not None

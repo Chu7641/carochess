@@ -115,7 +115,12 @@ function handle(msg) {
       state.room = msg.room
     }
     const elo = msg.room.players?.[String(msg.room.you)]?.elo  // elo mới sau mỗi ván
-    if (elo != null && state.user) state.user.elo = elo
+    if (elo != null && state.user) {
+      const g = msg.room.game || 'caro'
+      if (!state.user.elos) state.user.elos = {}
+      state.user.elos[g] = elo
+      state.user.elo = Math.max(elo, ...Object.values(state.user.elos))
+    }
   } else if (msg.type === 'chat_history') {
     if (msg.channel === 'lobby') {
       state.chat.lobby = msg.messages || []

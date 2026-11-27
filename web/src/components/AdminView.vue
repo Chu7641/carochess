@@ -18,7 +18,18 @@ const CONFIRM = {
   'make-admin': (u) => `Nâng "${u.username}" thành admin? Họ sẽ có toàn quyền quản trị.`,
   'reset-password': (u) => `Đặt lại mật khẩu cho "${u.username}"? Họ sẽ bị đăng xuất.`,
   delete: (u) => `Xóa vĩnh viễn tài khoản "${u.username}"? Không thể hoàn tác.`,
-  'reset-elo': (u) => `Đưa elo của "${u.username}" (${u.elo}) về 1000?`,
+  'reset-elo': (u) => `Đưa elo mọi trò của "${u.username}" về 1000?`,
+}
+
+function formatElos(u) {
+  const e = u.elos || {}
+  return `Caro ${e.caro ?? 1000} · Vây ${e.go ?? 1000} · Tướng ${e.xiangqi ?? 1000} · Hải ${e.battleship ?? 1000}`
+}
+
+function allDefaultElo(u) {
+  const e = u.elos
+  if (!e) return u.elo === 1000
+  return ['caro', 'go', 'xiangqi', 'battleship'].every((g) => (e[g] ?? 1000) === 1000)
 }
 
 async function act(user, action) {
@@ -113,7 +124,7 @@ onMounted(load)
           <tr v-for="u in members" :key="u.id">
             <td>{{ u.username }} <em v-if="u.id === state.user.id" class="small muted">(bạn)</em></td>
             <td><span class="role" :class="{ admin: u.isAdmin }">{{ u.isAdmin ? 'Admin' : 'Người chơi' }}</span></td>
-            <td>{{ u.elo }}</td>
+            <td class="small">{{ formatElos(u) }}</td>
             <td class="muted">{{ date(u.created) }}</td>
             <td class="actions">
               <button v-if="!u.isAdmin" class="btn blue small" :disabled="busy === u.id"
@@ -121,7 +132,7 @@ onMounted(load)
               <button class="btn small" :disabled="busy === u.id" @click="act(u, 'reset-password')">
                 Reset mật khẩu
               </button>
-              <button class="btn small" :disabled="busy === u.id || u.elo === 1000"
+              <button class="btn small" :disabled="busy === u.id || allDefaultElo(u)"
                       @click="act(u, 'reset-elo')">Reset elo</button>
               <button v-if="u.id !== state.user.id" class="btn red small" :disabled="busy === u.id"
                       @click="act(u, 'delete')">Xóa</button>

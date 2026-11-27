@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { checkSession, chooseGame, joinRoom, logout, state } from './game.js'
 import { TITLES } from './games.js'
 import LoginView from './components/LoginView.vue'
@@ -23,6 +23,34 @@ watch(() => state.user, (user) => {
   }
 })
 
+const ELO_LABELS = [
+  ['caro', 'Cờ caro'],
+  ['go', 'Cờ vây'],
+  ['xiangqi', 'Cờ tướng'],
+  ['battleship', 'Hải chiến'],
+]
+
+const displayElo = computed(() => {
+  const u = state.user
+  if (!u) return 0
+  if (state.code && state.room?.game) {
+    return u.elos?.[state.room.game] ?? u.elo ?? 1000
+  }
+  const vals = u.elos ? Object.values(u.elos) : []
+  return vals.length ? Math.max(...vals) : (u.elo ?? 1000)
+})
+
+const eloTitle = computed(() => {
+  const u = state.user
+  if (!u) return ''
+  if (state.code && state.room?.game) {
+    const name = ELO_LABELS.find(([k]) => k === state.room.game)?.[1] || state.room.game
+    return `Điểm elo ${name}`
+  }
+  if (!u.elos) return 'Điểm elo'
+  return ELO_LABELS.map(([k, label]) => `${label}: ${u.elos[k] ?? 1000}`).join(' · ')
+})
+
 onMounted(checkSession)
 </script>
 
@@ -40,7 +68,7 @@ onMounted(checkSession)
             :title="state.connected ? 'Đã kết nối' : 'Đang kết nối lại…'"></span>
       <button class="name" :disabled="!!state.code" title="Đổi mật khẩu"
               @click="chooseGame('password')">{{ state.user.username }}</button>
-      <span class="elo" title="Điểm elo">{{ state.user.elo }} elo</span>
+      <span class="elo" :title="eloTitle">{{ displayElo }} elo</span>
       <span v-if="state.user.isAdmin" class="badge">Admin</span>
       <button class="btn small" @click="logout">Đăng xuất</button>
     </div>

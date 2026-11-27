@@ -52,11 +52,24 @@ def _verify(password, stored):
 
 START_ELO = 1000
 ELO_K = 32  # điểm tối đa một ván; hai người ngang elo: thắng +16, thua -16
+ELO_GAMES = ("caro", "go", "xiangqi", "battleship")
 
 
-def _public(row):
+def _elos_for_user(db, user_id):
+    elos = {g: START_ELO for g in ELO_GAMES}
+    for row in db.execute("SELECT game, elo FROM elo_ratings WHERE user_id = ?", (user_id,)):
+        if row["game"] in elos:
+            elos[row["game"]] = row["elo"]
+    return elos
+
+
+def _public(row, elos=None):
+    if elos is None:
+        elos = {g: START_ELO for g in ELO_GAMES}
+    # Cột users.elo được giữ lại để tương thích DB cũ, không còn sử dụng nữa;
+    # trường "elo" trả về cho client là điểm cao nhất trong 4 trò.
     return {"id": row["id"], "username": row["username"], "isAdmin": bool(row["is_admin"]),
-            "elo": row["elo"]}
+            "elo": max(elos.values()), "elos": elos}
 
 
 def _write(sql, *args):
@@ -72,6 +85,7 @@ def init():
     if not username or not password:
         raise RuntimeError("Thiếu ADMIN_USERNAME / ADMIN_PASSWORD trong file .env (xem .env.example).")
     with closing(_db()) as db, db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         db.executescript("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY,
@@ -96,9 +110,15 @@ def init():
                 finished REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_solo_scores_game_level_ms ON solo_scores(game, level, ms);
+            CREATE TABLE IF NOT EXISTS elo_ratings (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                game TEXT NOT NULL,
+                elo INTEGER NOT NULL DEFAULT 1000,
+                games INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, game)
+            );
         """)
         # Chuyển dữ liệu cũ từ mines_scores và sudoku_scores nếu còn tồn tại
-        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         if "mines_scores" in tables:
             db.execute("""
                 INSERT INTO solo_scores (user_id, game, level, ms, finished)
@@ -117,6 +137,19 @@ def init():
                             ("elo", f"INTEGER NOT NULL DEFAULT {START_ELO}")):
             if column not in existing:
                 db.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl}")
+        # Chuyển users.elo (từ bản dùng chung 1 elo) sang elo_ratings cho cả 4 trò, đúng một lần.
+        # Đánh dấu bằng PRAGMA user_version trong CÙNG transaction với việc chép: executescript ở trên
+        # đã commit bảng rỗng, nên nếu dựa vào "bảng vừa tạo" mà lỗi giữa chừng thì lần sau sẽ không chuyển lại.
+        if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+            if db.execute("SELECT 1 FROM elo_ratings LIMIT 1").fetchone() is None:
+                old_users = db.execute("SELECT id, elo FROM users WHERE elo != ?", (START_ELO,)).fetchall()
+                for u in old_users:
+                    for g in ELO_GAMES:
+                        db.execute(
+                            "INSERT INTO elo_ratings (user_id, game, elo, games) VALUES (?, ?, ?, 0)",
+                            (u["id"], g, u["elo"]),
+                        )
+            db.execute("PRAGMA user_version = 1")
         if not db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
             db.execute("INSERT INTO users (username, password, is_admin, created) VALUES (?, ?, 1, ?)",
                        (username, _hash(password), time.time()))
@@ -179,7 +212,8 @@ def login(username, password):
         now = time.time()
         db.execute("DELETE FROM sessions WHERE expires < ?", (now,))
         db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token, row["id"], now + SESSION_SECONDS))
-    return token, _public(row)
+        elos = _elos_for_user(db, row["id"])
+    return token, _public(row, elos)
 
 
 def user_for(token):
@@ -188,70 +222,104 @@ def user_for(token):
     with closing(_db()) as db:
         row = db.execute("SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id "
                          "WHERE token = ? AND expires > ?", (token, time.time())).fetchone()
-    return _public(row) if row else None
+        if row is None:
+            return None
+        elos = _elos_for_user(db, row["id"])
+    return _public(row, elos)
 
 
 def logout(token):
     _write("DELETE FROM sessions WHERE token = ?", token)
 
 
-def elo_of(username):
+def elo_of(username, game="caro"):
+    if game not in ELO_GAMES:
+        return START_ELO
     with closing(_db()) as db:
-        row = db.execute("SELECT elo FROM users WHERE username = ?", (username,)).fetchone()
+        row = db.execute(
+            "SELECT r.elo FROM elo_ratings r JOIN users u ON u.id = r.user_id "
+            "WHERE u.username = ? AND r.game = ?",
+            (username, game),
+        ).fetchone()
     return row["elo"] if row else START_ELO
 
 
-def record_game(name_a, name_b, score_a):
-    """Cập nhật elo sau một ván; score_a: 1 a thắng, 0 a thua, 0.5 hòa. Trả (elo_a, elo_b, delta_a)."""
+def record_game(name_a, name_b, score_a, game="caro"):
+    """Cập nhật elo và số ván của đúng trò sau một ván; score_a: 1 a thắng, 0 a thua, 0.5 hòa."""
+    if game not in ELO_GAMES:
+        return None
     with closing(_db()) as db, db:
-        elo = {row["username"]: row["elo"] for row in db.execute(
-            "SELECT username, elo FROM users WHERE username IN (?, ?)", (name_a, name_b))}
-        if len(elo) < 2:
+        users = {
+            row["username"]: row["id"]
+            for row in db.execute(
+                "SELECT id, username FROM users WHERE username IN (?, ?)", (name_a, name_b)
+            )
+        }
+        if len(users) < 2:
             return None  # một bên đã bị xóa tài khoản: không tính
-        a, b = elo[name_a], elo[name_b]
+        id_a, id_b = users[name_a], users[name_b]
+        ratings = {
+            row["user_id"]: row["elo"]
+            for row in db.execute(
+                "SELECT user_id, elo FROM elo_ratings WHERE game = ? AND user_id IN (?, ?)",
+                (game, id_a, id_b),
+            )
+        }
+        a, b = ratings.get(id_a, START_ELO), ratings.get(id_b, START_ELO)
         delta = round(ELO_K * (score_a - 1 / (1 + 10 ** ((b - a) / 400))))
-        db.execute("UPDATE users SET elo = ? WHERE username = ?", (a + delta, name_a))
-        db.execute("UPDATE users SET elo = ? WHERE username = ?", (b - delta, name_b))
-    return a + delta, b - delta, delta
+        new_a, new_b = a + delta, b - delta
+        for uid, new_elo in ((id_a, new_a), (id_b, new_b)):
+            db.execute(
+                """
+                INSERT INTO elo_ratings (user_id, game, elo, games) VALUES (?, ?, ?, 1)
+                ON CONFLICT(user_id, game) DO UPDATE SET elo = excluded.elo, games = games + 1
+                """,
+                (uid, game, new_elo),
+            )
+    return new_a, new_b, delta
 
 
-def elo_leaderboard(user_id, limit=50):
-    """Bảng xếp hạng Elo các tài khoản đã duyệt, sắp theo elo giảm dần (bằng nhau theo username)."""
+def elo_leaderboard(user_id, game="caro", limit=50):
+    """Bảng xếp hạng Elo các tài khoản đã duyệt của một trò (chỉ tính người có dòng elo_ratings)."""
+    if game not in ELO_GAMES:
+        raise ValueError("Trò chơi không hợp lệ.")
     with closing(_db()) as db:
         top_rows = db.execute(
             """
             WITH RankedUsers AS (
                 SELECT
-                    id,
-                    username,
-                    elo,
-                    ROW_NUMBER() OVER (ORDER BY elo DESC, username COLLATE NOCASE ASC) AS rank
-                FROM users
-                WHERE approved = 1
+                    u.id,
+                    u.username,
+                    r.elo,
+                    ROW_NUMBER() OVER (ORDER BY r.elo DESC, u.username COLLATE NOCASE ASC) AS rank
+                FROM elo_ratings r
+                JOIN users u ON u.id = r.user_id
+                WHERE u.approved = 1 AND r.game = ?
             )
             SELECT rank, username, elo
             FROM RankedUsers
             ORDER BY rank ASC
             LIMIT ?
             """,
-            (int(limit),),
+            (game, int(limit)),
         ).fetchall()
 
         me_row = db.execute(
             """
             WITH RankedUsers AS (
                 SELECT
-                    id,
-                    elo,
-                    ROW_NUMBER() OVER (ORDER BY elo DESC, username COLLATE NOCASE ASC) AS rank
-                FROM users
-                WHERE approved = 1
+                    u.id,
+                    r.elo,
+                    ROW_NUMBER() OVER (ORDER BY r.elo DESC, u.username COLLATE NOCASE ASC) AS rank
+                FROM elo_ratings r
+                JOIN users u ON u.id = r.user_id
+                WHERE u.approved = 1 AND r.game = ?
             )
             SELECT rank, elo
             FROM RankedUsers
             WHERE id = ?
             """,
-            (user_id,),
+            (game, user_id),
         ).fetchone()
 
     elo_list = [
@@ -352,8 +420,18 @@ def solo_best(game, user_id, level):
 def list_users():
     with closing(_db()) as db:
         rows = db.execute("SELECT * FROM users ORDER BY approved, created").fetchall()
-    return [{**_public(row), "approved": bool(row["approved"]), "created": row["created"]}
-            for row in rows]
+        by_user = {}
+        for r in db.execute("SELECT user_id, game, elo FROM elo_ratings"):
+            if r["game"] in ELO_GAMES:
+                by_user.setdefault(r["user_id"], {g: START_ELO for g in ELO_GAMES})[r["game"]] = r["elo"]
+    return [
+        {
+            **_public(row, by_user.get(row["id"])),
+            "approved": bool(row["approved"]),
+            "created": row["created"],
+        }
+        for row in rows
+    ]
 
 
 def approve(user_id):
@@ -370,13 +448,17 @@ def reject(user_id):
 def delete_user(user_id):
     _write("DELETE FROM sessions WHERE user_id = ?", user_id)  # SQLite không tự xóa theo khóa ngoại
     _write("DELETE FROM solo_scores WHERE user_id = ?", user_id)
+    _write("DELETE FROM elo_ratings WHERE user_id = ?", user_id)
     if not _write("DELETE FROM users WHERE id = ?", user_id):
         raise AuthError("Không tìm thấy tài khoản.")
 
 
 def reset_elo(user_id):
-    if not _write("UPDATE users SET elo = ? WHERE id = ?", START_ELO, user_id):
-        raise AuthError("Không tìm thấy tài khoản.")
+    with closing(_db()) as db, db:
+        if not db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
+            raise AuthError("Không tìm thấy tài khoản.")
+        db.execute("DELETE FROM elo_ratings WHERE user_id = ?", (user_id,))
+        db.execute("UPDATE users SET elo = ? WHERE id = ?", (START_ELO, user_id))
 
 
 def make_admin(user_id):

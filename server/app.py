@@ -95,7 +95,7 @@ class Hub:
         self.clients[room.code].add(client)
         if side is not None:
             room.seats[side].online += 1
-            room.seats[side].elo = auth.elo_of(client.token)
+            room.seats[side].elo = auth.elo_of(client.token, getattr(room, "game_type", "caro"))
         room.empty_since = None
         return side
 
@@ -163,7 +163,7 @@ class Hub:
         if x is None or o is None:
             return
         score = 0.5 if room.winner == -1 else float(room.winner == X)
-        result = auth.record_game(x.token, o.token, score)
+        result = auth.record_game(x.token, o.token, score, getattr(room, "game_type", "caro"))
         if result:
             x.elo, o.elo, x.elo_delta = result
             o.elo_delta = -x.elo_delta
@@ -528,8 +528,10 @@ def sudoku_leaderboard_route(level: str = "easy", user=Depends(current_user)):
 
 
 @app.get("/api/leaderboard")
-def general_leaderboard(user=Depends(current_user)):
-    return auth.elo_leaderboard(user["id"], limit=50)
+def general_leaderboard(game: str = "caro", user=Depends(current_user)):
+    if not isinstance(game, str) or game not in auth.ELO_GAMES:
+        raise HTTPException(400, "Trò chơi không hợp lệ.")
+    return auth.elo_leaderboard(user["id"], game=game, limit=50)
 
 
 @app.get("/api/rooms", dependencies=[Depends(current_user)])

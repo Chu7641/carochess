@@ -17,7 +17,13 @@ def test_register_login_logout(client):
     res = client.post("/api/login", json={"username": "binh", "password": "sai-mat-khau"})
     assert res.status_code == 400
     res = client.post("/api/login", json={"username": "binh", "password": "matkhau1"})
-    assert res.json() == {"id": 2, "username": "Binh", "isAdmin": False, "elo": 1000}
+    assert res.json() == {
+        "id": 2,
+        "username": "Binh",
+        "isAdmin": False,
+        "elo": 1000,
+        "elos": {"caro": 1000, "go": 1000, "xiangqi": 1000, "battleship": 1000},
+    }
     assert client.get("/api/me").json()["username"] == "Binh"
     client.post("/api/logout")
     assert client.get("/api/me").status_code == 401

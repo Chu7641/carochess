@@ -18,7 +18,7 @@ Nền tảng chơi nhiều trò chơi qua trình duyệt trong mạng LAN (hỗ 
 
 - **Tài khoản & Phân quyền:** Đăng ký và đăng nhập bảo mật (lưu trong SQLite `data/caro.db`, băm mật khẩu scrypt). Tài khoản mới cần admin duyệt. Có thể tự đổi mật khẩu cá nhân.
 - **Sảnh chung dạng lưới ô (Hub):** Hiển thị toàn bộ phòng đang mở, lọc nhanh theo trò, ô nhập mã phòng trực tiếp, cùng ô "Tạo phòng" nổi bật mở hộp thoại 2 bước (chọn trò chơi và thiết lập thông số ván đấu).
-- **Bảng xếp hạng:** Theo dõi Top 50 Elo đối kháng trên toàn hệ thống và kỷ lục thời gian hoàn thành của các trò chơi một người (Dò mìn, Sudoku).
+- **Bảng xếp hạng:** Theo dõi Top 50 Elo riêng cho từng trò đối kháng (Caro, Cờ vây, Cờ tướng, Hải chiến) và kỷ lục thời gian hoàn thành của các trò chơi một người (Dò mìn, Sudoku).
 - **Trò chuyện (Chat):** Khung chat nổi hỗ trợ 2 kênh sảnh chung và phòng chơi (kèm bảng chọn emoji), chỉ lưu lịch sử tạm thời trong bộ nhớ máy chủ (100 tin sảnh, 50 tin mỗi phòng).
 - **Quản trị:** Trang quản trị cho admin duyệt/từ chối đăng ký, quản lý người dùng, phân quyền admin, đặt lại mật khẩu ngẫu nhiên, reset elo hoặc xóa tài khoản.
 - **Chơi qua mạng LAN & Đổi thiết bị:** Tải lại trang, mất kết nối hay đổi máy tính giữa ván thì đăng nhập lại sẽ tự động về đúng phòng và ghế đang ngồi. Giao diện tối ưu cho điện thoại di động và hỗ trợ chế độ tối (dark mode).
