@@ -21,6 +21,7 @@ Nền tảng chơi nhiều trò chơi qua trình duyệt trong mạng LAN (hỗ 
 - **Bảng xếp hạng:** Theo dõi Top 50 Elo riêng cho từng trò đối kháng (Caro, Cờ vây, Cờ tướng, Hải chiến) và kỷ lục thời gian hoàn thành của các trò chơi một người (Dò mìn, Sudoku).
 - **Trò chuyện (Chat):** Khung chat nổi hỗ trợ 2 kênh sảnh chung và phòng chơi (kèm bảng chọn emoji), chỉ lưu lịch sử tạm thời trong bộ nhớ máy chủ (100 tin sảnh, 50 tin mỗi phòng).
 - **Người online và thách đấu:** Nút "👥 Online" ở sảnh liệt kê ai đang online và đang làm gì (rảnh, đang chơi, đấu máy, đang xem). Bấm "Thách đấu", chọn trò và thời gian mỗi lượt; người kia nhận thì cả hai vào ngay một phòng đấu người mới. Lời thách hết hạn sau 30 giây.
+- **Chế độ gọn / cửa sổ nhỏ:** Trong phòng, nút "🗗 Thu nhỏ" chỉ để lại bàn cờ và một dòng trạng thái (thu cửa sổ trình duyệt vào góc màn hình); "⧉ Cửa sổ nhỏ" mở bàn cờ trong cửa sổ luôn nổi trên cùng (Chrome/Edge, Document Picture-in-Picture), trình duyệt khác thì mở cửa sổ popup nhỏ. Hải chiến: xếp tàu xong mới thu nhỏ được.
 - **Quản trị:** Trang quản trị cho admin duyệt/từ chối đăng ký, quản lý người dùng, phân quyền admin, đặt lại mật khẩu ngẫu nhiên, reset elo hoặc xóa tài khoản.
 - **Chơi qua mạng LAN & Đổi thiết bị:** Tải lại trang, mất kết nối hay đổi máy tính giữa ván thì đăng nhập lại sẽ tự động về đúng phòng và ghế đang ngồi. Giao diện tối ưu cho điện thoại di động và hỗ trợ chế độ tối (dark mode).
 
@@ -159,6 +160,7 @@ web/
     ChatWidget.vue    Khung chat nổi ở góc màn hình (kênh sảnh/phòng, bảng chọn emoji)
     OnlinePanel.vue   Danh sách người online + gửi thách đấu (mở từ sảnh)
     ChallengeToasts.vue  Lời thách đấu gửi tới mình, hiện ở mọi màn
+    MiniRoom.vue      Nội dung cửa sổ nhỏ (màn chơi ở chế độ gọn); mở từ compact.js
     LeaderboardView.vue Bảng xếp hạng Elo và kỷ lục Dò mìn / Sudoku
     LoginView, AdminView, PasswordView
     GameView / CaroBoard (cờ caro)

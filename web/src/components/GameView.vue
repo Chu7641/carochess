@@ -7,6 +7,8 @@ import PlayerList from './room/PlayerList.vue'
 import RequestBox from './room/RequestBox.vue'
 import InviteBox from './room/InviteBox.vue'
 import ResultPopup from './room/ResultPopup.vue'
+import CompactBar from './room/CompactBar.vue'
+import CompactButtons from './room/CompactButtons.vue'
 
 const {
   room,
@@ -71,6 +73,12 @@ const stats = computed(() => {
 <template>
   <section v-if="room" class="game room-view">
     <div class="board-wrap">
+      <CompactBar :status="status" :turn-left="turnLeft">
+        <button v-if="needReady && you" class="btn small" :class="iAmReady ? '' : 'green'" @click="toggleReady">
+          {{ iAmReady ? 'Hủy sẵn sàng' : 'Sẵn sàng' }}
+        </button>
+      </CompactBar>
+      <div class="compact-only"><RequestBox :request="request" @respond="respond" /></div>
       <CaroBoard :room="room" :can-play="canPlay" :ghost-side="you || X" @play="move" />
     </div>
 
@@ -114,6 +122,7 @@ const stats = computed(() => {
         <button class="btn red" :disabled="!you" @click="handleNewGame">Ván mới</button>
         <button class="btn" @click="handleLeave">Rời phòng</button>
       </div>
+      <CompactButtons />
       <p v-if="!isBot && you" class="small muted">
         Ván đấu người được tính elo.
         <template v-if="room.turnSeconds === 0">Không giới hạn thời gian; rời phòng hoặc</template>

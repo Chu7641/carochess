@@ -38,6 +38,15 @@ export const state = reactive({
 
 export const chatView = reactive({ open: false, channel: 'lobby' })
 
+// Chế độ gọn: trong phòng chỉ còn bàn cờ + một dòng trạng thái (để thu cửa sổ vào góc màn hình).
+// Cửa sổ nhỏ mở bằng ?compact=1 thì bật sẵn và không ghi đè lựa chọn của cửa sổ chính.
+const compactFromUrl = new URLSearchParams(location.search).get('compact') === '1'
+export const ui = reactive({ compact: compactFromUrl || load('caro.compact') === '1' })
+export function setCompact(on) {
+  ui.compact = on
+  if (!compactFromUrl) save('caro.compact', on ? '1' : null)
+}
+
 let ws = null
 let retry = 0
 let pending = []

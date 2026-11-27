@@ -159,3 +159,16 @@ button, input, select { font: inherit; }
   .room-view { grid-template-columns: 1fr; }
   .room-view .side { position: static; }
 }
+
+/* Chế độ gọn (body.compact-mode, bật bằng nút "Thu nhỏ" hoặc trong cửa sổ nhỏ): chỉ còn bàn cờ
+   + dòng trạng thái CompactBar, để thu cửa sổ vào một góc màn hình. */
+body.compact-mode .topbar { display: none; }
+body.compact-mode main { padding: 4px; max-width: none; }
+body.compact-mode .room-view { grid-template-columns: 1fr; gap: 4px; }
+body.compact-mode .room-view > .side { display: none; }
+body.compact-mode .battle-container { grid-template-columns: 1fr; }
+body.compact-mode .radar-panel { display: none; }
+.compact-only { display: none; }
+body.compact-mode .compact-only { display: block; margin-bottom: 4px; }
+.compact-bar { display: none; }
+body.compact-mode .compact-bar { display: flex; }

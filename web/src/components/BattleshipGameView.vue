@@ -8,6 +8,8 @@ import BattlePanel from './battleship/BattlePanel.vue'
 import PlayerList from './room/PlayerList.vue'
 import InviteBox from './room/InviteBox.vue'
 import ResultPopup from './room/ResultPopup.vue'
+import CompactBar from './room/CompactBar.vue'
+import CompactButtons from './room/CompactButtons.vue'
 
 const {
   room,
@@ -134,6 +136,9 @@ const status = computed(() => {
 <template>
   <section v-if="room" class="game room-view">
     <div class="board-wrap">
+      <CompactBar :status="status" :turn-left="turnLeft">
+        <span v-if="you && myShipsList.length" class="small muted">Tàu bạn còn: {{ myShipsList.filter((s) => !s.sunk).length }}/{{ myShipsList.length }}</span>
+      </CompactBar>
       <!-- Giai đoạn 1: Dàn quân / Xếp tàu -->
       <PlacementPanel
         v-if="phase === 'placing' && you"
@@ -236,6 +241,7 @@ const status = computed(() => {
           Rời phòng
         </button>
       </div>
+      <CompactButtons :blocked="phase === 'placing' ? 'Xếp tàu xong mới thu nhỏ được.' : ''" />
 
       <p v-if="!isBot && you" class="small muted">
         Ván đấu người được tính elo.

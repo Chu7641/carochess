@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, watch } from 'vue'
-import { checkSession, chooseGame, joinRoom, logout, state } from './game.js'
+import { checkSession, chooseGame, joinRoom, logout, state, ui } from './game.js'
 import { TITLES } from './games.js'
 import LoginView from './components/LoginView.vue'
 import HubView from './components/HubView.vue'
@@ -18,6 +18,13 @@ import ChallengeToasts from './components/ChallengeToasts.vue'
 
 // Link mời dạng /?room=ABCD: vào thẳng phòng đó ngay khi đăng nhập xong.
 const invite = new URLSearchParams(location.search).get('room')
+
+// Chế độ gọn chỉ áp dụng khi đang trong phòng (hải chiến: xếp tàu xong mới thu nhỏ).
+const compactActive = computed(() => {
+  const r = state.code ? state.room : null
+  return !!(ui.compact && r && !(r.game === 'battleship' && r.phase === 'placing'))
+})
+watch(compactActive, (on) => document.body.classList.toggle('compact-mode', on), { immediate: true })
 watch(() => state.user, (user) => {
   if (user && invite && !state.code) {
     joinRoom(invite)
