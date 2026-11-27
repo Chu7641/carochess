@@ -19,3 +19,11 @@ export const TITLES = {
   password: 'TÀI KHOẢN',
 }
 
+export const TURN_OPTIONS = [
+  { value: 15, label: '15 giây' },
+  { value: 30, label: '30 giây' },
+  { value: 60, label: '1 phút' },
+  { value: 120, label: '2 phút' },
+  { value: 0, label: 'Không giới hạn' },
+]
+

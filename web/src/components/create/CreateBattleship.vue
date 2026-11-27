@@ -1,6 +1,7 @@
 <script setup>
 import { reactive } from 'vue'
 import { createRoom, state } from '../../game.js'
+import { TURN_OPTIONS } from '../../games.js'
 
 defineProps({
   info: { type: Object, default: () => ({ battleshipLevels: [] }) },
@@ -9,7 +10,7 @@ defineProps({
 const emit = defineEmits(['created'])
 
 const bot = reactive({ level: 1, side: 1 })
-const pvp = reactive({ side: 1 })
+const pvp = reactive({ side: 1, turnSeconds: 30 })
 
 function startBot() {
   createRoom({
@@ -26,6 +27,7 @@ function startPvp() {
     game: 'battleship',
     mode: 'pvp',
     side: pvp.side,
+    turnSeconds: pvp.turnSeconds,
   })
   emit('created')
 }
@@ -78,6 +80,19 @@ function startPvp() {
           </button>
           <button :class="{ active: pvp.side === 2 }" @click="pvp.side = 2">
             🔴 Bên 2 (Đỏ)
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <span>Mỗi lượt</span>
+        <div class="segmented">
+          <button
+            v-for="opt in TURN_OPTIONS"
+            :key="opt.value"
+            :class="{ active: pvp.turnSeconds === opt.value }"
+            @click="pvp.turnSeconds = opt.value"
+          >
+            {{ opt.label }}
           </button>
         </div>
       </div>

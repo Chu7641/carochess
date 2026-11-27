@@ -9,7 +9,7 @@ from caro_game import X
 from go_game import BLACK
 from xiangqi_game import RED as XIANGQI_RED
 
-from server.game import Room
+from server.game import Room, parse_turn_seconds
 from server.go_room import GoRoom
 from server.xiangqi_room import XiangqiRoom
 from server.battleship_room import BattleshipRoom
@@ -29,44 +29,62 @@ class GameSpec:
     make_bot: Callable[[Any, Any, Any], Any] | None = None
 
 
+def _with_turn_seconds(room: Room, msg: dict[str, Any]) -> Room:
+    if room.mode != "bot" and "turnSeconds" in msg:
+        room.turn_seconds = parse_turn_seconds(msg["turnSeconds"])
+    return room
+
+
 def make_caro_room(code: str, msg: dict[str, Any]) -> Room:
-    return Room(
-        code,
-        msg.get("mode"),
-        msg.get("rows", 15),
-        msg.get("cols", 15),
-        msg.get("strict", False),
-        msg.get("level", 1),
-        msg.get("side", X),
+    return _with_turn_seconds(
+        Room(
+            code,
+            msg.get("mode"),
+            msg.get("rows", 15),
+            msg.get("cols", 15),
+            msg.get("strict", False),
+            msg.get("level", 1),
+            msg.get("side", X),
+        ),
+        msg,
     )
 
 
 def make_go_room(code: str, msg: dict[str, Any]) -> GoRoom:
-    return GoRoom(
-        code,
-        msg.get("mode"),
-        size=msg.get("size", msg.get("rows", 19)),
-        komi=msg.get("komi"),
-        level=msg.get("level", 1),
-        human_side=msg.get("side", BLACK),
+    return _with_turn_seconds(
+        GoRoom(
+            code,
+            msg.get("mode"),
+            size=msg.get("size", msg.get("rows", 19)),
+            komi=msg.get("komi"),
+            level=msg.get("level", 1),
+            human_side=msg.get("side", BLACK),
+        ),
+        msg,
     )
 
 
 def make_xiangqi_room(code: str, msg: dict[str, Any]) -> XiangqiRoom:
-    return XiangqiRoom(
-        code,
-        msg.get("mode"),
-        level=msg.get("level", 1),
-        human_side=msg.get("side", XIANGQI_RED),
+    return _with_turn_seconds(
+        XiangqiRoom(
+            code,
+            msg.get("mode"),
+            level=msg.get("level", 1),
+            human_side=msg.get("side", XIANGQI_RED),
+        ),
+        msg,
     )
 
 
 def make_battleship_room(code: str, msg: dict[str, Any]) -> BattleshipRoom:
-    return BattleshipRoom(
-        code,
-        msg.get("mode"),
-        level=msg.get("level", 1),
-        human_side=msg.get("side", 1),
+    return _with_turn_seconds(
+        BattleshipRoom(
+            code,
+            msg.get("mode"),
+            level=msg.get("level", 1),
+            human_side=msg.get("side", 1),
+        ),
+        msg,
     )
 
 

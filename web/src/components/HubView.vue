@@ -248,6 +248,9 @@ const currentTool = computed(() => getGameDef(selectedGame.value))
         <div class="hub-tile-meta small muted">
           <span v-if="r.rows && r.cols">{{ r.rows }}×{{ r.cols }}</span>
           <span v-else-if="r.size">{{ r.size }}×{{ r.size }}</span>
+          <span v-if="r.status !== 'bot'">
+            {{ r.turnSeconds === 0 ? '⏱ Không giới hạn' : `⏱ ${r.turnSeconds ?? 30} giây` }}
+          </span>
           <span v-if="r.spectators">👁️ {{ r.spectators }}</span>
         </div>
 

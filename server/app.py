@@ -189,6 +189,7 @@ class Hub:
                            "status": status, "rows": room.rows,
                            "cols": room.cols, "strict": getattr(room, "strict", False),
                            "moves": len(room.history),
+                           "turnSeconds": room.turn_seconds,
                            "players": [s.name for s in room.seats.values() if s is not None],
                            "viewers": len(self.clients[room.code])})
         # Phòng đang chờ lên đầu để vào nhanh.

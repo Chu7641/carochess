@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, watch } from 'vue'
 import { createRoom, state } from '../../game.js'
+import { TURN_OPTIONS } from '../../games.js'
 
 defineProps({
   info: { type: Object, default: () => ({ goLevels: [], goSizes: [9, 13, 19] }) },
@@ -12,7 +13,7 @@ const DEFAULT_KOMI = { 9: 5.5, 13: 6.5, 19: 7.5 }
 const SIZES = [9, 13, 19]
 
 const bot = reactive({ level: 1, side: 1, size: 19 })
-const pvp = reactive({ size: 19, komi: 7.5 })
+const pvp = reactive({ size: 19, komi: 7.5, turnSeconds: 30 })
 
 watch(() => pvp.size, (s) => {
   pvp.komi = DEFAULT_KOMI[s] ?? 7.5
@@ -35,6 +36,7 @@ function startPvp() {
     mode: 'pvp',
     size: pvp.size,
     komi: pvp.komi,
+    turnSeconds: pvp.turnSeconds,
   })
   emit('created')
 }
@@ -101,6 +103,19 @@ function startPvp() {
         <span>Điểm mục chấp (Komi)</span>
         <input v-model.number="pvp.komi" class="input" type="number" step="0.5" />
       </label>
+      <div class="field">
+        <span>Mỗi lượt</span>
+        <div class="segmented">
+          <button
+            v-for="opt in TURN_OPTIONS"
+            :key="opt.value"
+            :class="{ active: pvp.turnSeconds === opt.value }"
+            @click="pvp.turnSeconds = opt.value"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
       <button class="btn blue block" :disabled="!state.connected" @click="startPvp">
         Tạo phòng mới
       </button>

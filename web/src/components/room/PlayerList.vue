@@ -26,10 +26,10 @@ const player = (side) => props.room?.players?.[String(side)]
       </slot>
 
       <span
-        v-if="turnLeft != null && room.current === side"
+        v-if="turnLeft != null && room.turnSeconds !== 0 && room.current === side"
         class="clock"
         :class="{ low: turnLeft <= 10 }"
-        :title="`Mỗi lượt ${room.turnSeconds || 30} giây`"
+        :title="`Mỗi lượt ${room.turnSeconds ?? 30} giây`"
       >
         ⏱ {{ turnLeft }}s
       </span>

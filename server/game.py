@@ -10,8 +10,16 @@ from caro_game import EMPTY, LEVELS, O, WIN_LENGTH, X, SearchResult, winning_lin
 
 MIN_SIZE, MAX_SIZE = 9, 50
 TURN_SECONDS = 30  # đấu người: hết giờ của lượt thì bị tính thua
+VALID_TURN_SECONDS = {15, 30, 60, 120, 0}  # 0 = không giới hạn thời gian
 MODES = ("pvp", "bot")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bỏ I, O, 0, 1 cho dễ đọc
+
+
+def parse_turn_seconds(value):
+    """Kiểm tra giá trị turnSeconds từ client; sai kiểu hoặc ngoài tập hợp thì báo GameError."""
+    if isinstance(value, bool) or not isinstance(value, int) or value not in VALID_TURN_SECONDS:
+        raise GameError("Thời gian mỗi lượt phải là 15, 30, 60, 120 giây hoặc 0 (không giới hạn).")
+    return value
 
 
 class GameError(Exception):
@@ -68,6 +76,7 @@ class Room:
             self.seats[self.bot_side] = Seat(bot_name, None)
         self.notice = ""
         self.empty_since = time.monotonic()
+        self.turn_seconds = TURN_SECONDS
         self.turn_deadline = None  # time.monotonic() lúc lượt hiện tại hết giờ
         self._clock_key = None
 
@@ -218,8 +227,8 @@ class Room:
         if key != self._clock_key:
             self._clock_key = key
             playing = (self.mode == "pvp" and self.started and self.winner == EMPTY
-                       and not self.waiting)
-            self.turn_deadline = time.monotonic() + TURN_SECONDS if playing else None
+                       and not self.waiting and self.turn_seconds > 0)
+            self.turn_deadline = time.monotonic() + self.turn_seconds if playing else None
 
     def timeout(self):
         loser = self.current
@@ -284,7 +293,7 @@ class Room:
             "request": self.request,
             "started": self.started,
             "ready": sorted(self.ready),
-            "turnSeconds": TURN_SECONDS,
+            "turnSeconds": self.turn_seconds,
             "turnLeft": (
                 None
                 if self.turn_deadline is None
