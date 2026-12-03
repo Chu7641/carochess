@@ -1,13 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { chatView, sendChat, state } from '../game.js'
-
-const EMOJIS = [
-  '😀', '😂', '🤣', '😊', '😍', '😎', '🤔', '😅',
-  '😢', '😭', '😡', '😱', '🥳', '😴', '🙄', '😏',
-  '👍', '👎', '👏', '🙏', '💪', '🤝', '👋', '✌️',
-  '🔥', '💯', '🎉', '❤️', '💔', '⭐', '✅', '❌',
-]
+import { EMOJI_DATA_URL, EMOJI_I18N_VI, loadEmojiPicker } from '../emoji.js'
 
 const GRAPHEME_SEG = typeof Intl !== 'undefined' && Intl.Segmenter
   ? new Intl.Segmenter('en', { granularity: 'grapheme' })
@@ -31,6 +25,7 @@ const isOpen = ref(loadOpenPref())
 const activeTab = ref(state.code ? 'room' : 'lobby')
 const draft = ref('')
 const showEmoji = ref(false)
+const pickerReady = ref(false) // thư viện bảng emoji đã tải xong (chỉ tải khi mở lần đầu)
 const stickToBottom = ref(true)
 
 const listRef = ref(null)
@@ -89,6 +84,18 @@ function submit() {
     scrollToBottom()
     inputRef.value?.focus()
   })
+}
+
+async function toggleEmoji() {
+  if (!pickerReady.value) {
+    try {
+      await loadEmojiPicker()
+      pickerReady.value = true
+    } catch {
+      return
+    }
+  }
+  showEmoji.value = !showEmoji.value
 }
 
 function insertEmoji(emoji) {
@@ -231,18 +238,15 @@ onUnmounted(() => {
 
       <!-- Thanh nhập liệu + bảng chọn emoji -->
       <div ref="emojiAreaRef" class="chat-input-wrap">
-        <div v-if="showEmoji" class="chat-emoji-popover card">
-          <div class="chat-emoji-grid">
-            <button
-              v-for="em in EMOJIS"
-              :key="em"
-              type="button"
-              class="chat-emoji-btn"
-              @click="insertEmoji(em)"
-            >
-              {{ em }}
-            </button>
-          </div>
+        <!-- v-show: giữ bảng (tab đang xem, ô tìm kiếm) giữa các lần mở -->
+        <div v-if="pickerReady" v-show="showEmoji" class="chat-emoji-popover card">
+          <emoji-picker
+            class="chat-picker"
+            locale="vi"
+            :data-source="EMOJI_DATA_URL"
+            :i18n.prop="EMOJI_I18N_VI"
+            @emoji-click="insertEmoji($event.detail.unicode)"
+          />
         </div>
         <form class="chat-form" @submit.prevent="submit">
           <button
@@ -251,7 +255,7 @@ onUnmounted(() => {
             :class="{ 'chat-emoji-active': showEmoji }"
             title="Chèn emoji"
             aria-label="Chèn emoji"
-            @click="showEmoji = !showEmoji"
+            @click="toggleEmoji"
           >
             😊
           </button>
@@ -522,30 +526,18 @@ onUnmounted(() => {
   left: 10px;
   right: 10px;
   bottom: calc(100% + 6px);
-  padding: 8px;
+  padding: 0;
+  overflow: hidden;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
 }
 
-.chat-emoji-grid {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 4px;
-}
-
-.chat-emoji-btn {
-  height: 36px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-  font-size: 1.2rem;
-  display: grid;
-  place-items: center;
-  padding: 0;
-}
-
-.chat-emoji-btn:hover {
-  background: var(--bg);
+.chat-picker {
+  width: 100%;
+  height: 290px;
+  --num-columns: 8;
+  --emoji-size: 1.25rem;
+  --emoji-padding: 0.35rem;
+  --border-size: 0;
 }
 
 @media (max-width: 560px) {
