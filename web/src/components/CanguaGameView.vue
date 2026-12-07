@@ -1,8 +1,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { moveHorse, rollDice, showInfo } from '../game.js'
+import { leaveRoom, moveHorse, rollDice, showInfo, toggleReady } from '../game.js'
 import { useRoomView } from '../room.js'
 import PlayerList from './room/PlayerList.vue'
+import InviteBox from './room/InviteBox.vue'
 import ResultPopup from './room/ResultPopup.vue'
 import CompactBar from './room/CompactBar.vue'
 import CompactButtons from './room/CompactButtons.vue'
@@ -62,11 +63,16 @@ const DICE_PIPS = {
 const {
   room,
   you,
+  isBot,
   playing,
+  needReady,
+  iAmReady,
   turnLeft,
+  inviteLink,
+  copied,
+  copyLink,
   player,
   handleNewGame,
-  handleLeave,
   result,
   closeResult,
 } = useRoomView({
@@ -104,12 +110,29 @@ watch(() => room.value?.notice, (notice) => {
 })
 
 const activeColors = computed(() => room.value?.activeColors || [1, 2, 3, 4])
+const seatedCount = computed(() =>
+  activeColors.value.filter((c) => room.value?.players?.[String(c)] != null).length
+)
+const iAmAbandoned = computed(() =>
+  you.value != null && !!room.value?.abandoned?.includes(you.value)
+)
 const canRoll = computed(() =>
-  playing.value && you.value != null && room.value?.current === you.value && room.value?.phase === 'roll'
+  playing.value && you.value != null && !iAmAbandoned.value &&
+  room.value?.current === you.value && room.value?.phase === 'roll'
 )
 const canMove = computed(() =>
-  playing.value && you.value != null && room.value?.current === you.value && room.value?.phase === 'move'
+  playing.value && you.value != null && !iAmAbandoned.value &&
+  room.value?.current === you.value && room.value?.phase === 'move'
 )
+
+function onLeaveRoom() {
+  if (!isBot.value && playing.value && you.value != null && !iAmAbandoned.value) {
+    if (!confirm('Ván đang diễn ra. Rời phòng giữa ván sẽ bị tính bỏ cuộc (trừ elo). Tiếp tục?')) {
+      return
+    }
+  }
+  leaveRoom()
+}
 
 const legalMoves = computed(() => room.value?.legalMoves || [])
 const movableSet = computed(() => new Set(legalMoves.value.map((m) => m.horse)))
@@ -210,6 +233,15 @@ const status = computed(() => {
   if (r.botThinking) {
     return { text: `Bot ${COLOR_META[r.current]?.name || ''} đang chơi…`, tone: 'blue' }
   }
+  if (r.waiting) {
+    return { text: `Đang chờ người chơi… (${seatedCount.value}/${activeColors.value.length})`, tone: 'muted' }
+  }
+  if (!r.started) {
+    return { text: `Chờ mọi người bấm Sẵn sàng… (${r.ready?.length || 0}/${activeColors.value.length})`, tone: 'muted' }
+  }
+  if (iAmAbandoned.value) {
+    return { text: 'Bạn đã bỏ cuộc — đang xem tiếp', tone: 'muted' }
+  }
   if (canRoll.value) return { text: 'Lượt của bạn — Đổ xúc xắc!', tone: 'green' }
   if (canMove.value) return { text: `Chọn ngựa để đi (số ${r.dice})`, tone: 'green' }
   return { text: `Lượt ${COLOR_META[r.current]?.name || ''} · ${player(r.current)?.name ?? ''}`, tone: 'muted' }
@@ -220,7 +252,10 @@ const status = computed(() => {
   <section v-if="room" class="game room-view">
     <div class="board-wrap">
       <CompactBar :status="status" :turn-left="turnLeft">
-        <button v-if="canRoll" class="btn green small" @click="rollDice">🎲 Đổ xúc xắc</button>
+        <button v-if="needReady && you" class="btn small" :class="iAmReady ? '' : 'green'" @click="toggleReady">
+          {{ iAmReady ? 'Hủy sẵn sàng' : 'Sẵn sàng' }}
+        </button>
+        <button v-else-if="canRoll" class="btn green small" @click="rollDice">🎲 Đổ xúc xắc</button>
       </CompactBar>
 
       <div class="cg-board-shell">
@@ -329,22 +364,37 @@ const status = computed(() => {
         </div>
       </div>
 
-      <!-- Danh sách 4 người chơi -->
+      <button
+        v-if="needReady && you"
+        class="btn block"
+        :class="iAmReady ? '' : 'green'"
+        @click="toggleReady"
+      >
+        {{ iAmReady ? 'Hủy sẵn sàng' : '✓ Sẵn sàng' }}
+      </button>
+
+      <!-- Danh sách người chơi -->
       <PlayerList
         :sides="activeColors"
         :room="room"
         :you="you"
         :turn-left="turnLeft"
         :playing="playing"
+        :need-ready="needReady"
         :get-side-dot="(s) => ({ label: COLOR_META[s]?.short || String(s), class: COLOR_META[s]?.dot || '' })"
       >
         <template #status="{ side }">
-          <span class="cg-player-prog small muted">
-            {{ room.finished?.[String(side)] ?? 0 }}/4 đích
-          </span>
-          <span v-if="rankBadge(side)" class="cg-rank-badge">{{ rankBadge(side) }}</span>
+          <span v-if="needReady && room.ready?.includes(side)" class="ready small">✓ Sẵn sàng</span>
+          <span v-else-if="room.abandoned?.includes(side)" class="cg-abandoned-badge">Bỏ cuộc</span>
+          <template v-else-if="player(side)">
+            <span class="cg-player-prog small muted">
+              {{ room.finished?.[String(side)] ?? 0 }}/4 đích
+            </span>
+            <span v-if="rankBadge(side)" class="cg-rank-badge">{{ rankBadge(side) }}</span>
+          </template>
         </template>
       </PlayerList>
+      <p v-if="!you" class="small muted">Bạn đang xem ván này.</p>
 
       <!-- Diễn biến -->
       <div class="cg-log-box">
@@ -357,13 +407,22 @@ const status = computed(() => {
 
       <dl class="meta small">
         <div><dt>Phòng</dt><dd><strong>{{ room.code }}</strong></dd></div>
-        <div><dt>Độ khó bot</dt><dd>{{ room.levelName || 'Vừa' }}</dd></div>
+        <div v-if="isBot"><dt>Độ khó bot</dt><dd>{{ room.levelName || 'Vừa' }}</dd></div>
+        <div v-else><dt>Chế độ</dt><dd>Đấu người ({{ activeColors.length }} người)</dd></div>
       </dl>
 
+      <InviteBox v-if="!isBot" :invite-link="inviteLink" :copied="copied" @copy="copyLink" />
+
       <div class="actions">
-        <button class="btn red" :disabled="!you" @click="handleNewGame">Ván mới</button>
-        <button class="btn" @click="handleLeave">Rời phòng</button>
+        <button v-if="isBot || !playing" class="btn red" :disabled="!you" @click="handleNewGame">Ván mới</button>
+        <button class="btn" @click="onLeaveRoom">Rời phòng</button>
       </div>
+      <p v-if="!isBot && you" class="small muted">
+        Ván đấu người tính elo theo thứ hạng.
+        <template v-if="room.turnSeconds === 0">Không giới hạn thời gian.</template>
+        <template v-else>Mỗi lượt {{ room.turnSeconds ?? 30 }} giây (hết giờ máy đi giúp; 3 lần liên tiếp bị tính bỏ cuộc).</template>
+        Rời phòng giữa ván bị tính bỏ cuộc.
+      </p>
       <CompactButtons />
     </aside>
 
@@ -615,6 +674,16 @@ const status = computed(() => {
 .cg-rank-badge {
   background: var(--accent);
   color: #2b2a27;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.cg-abandoned-badge {
+  background: var(--red);
+  color: #fff;
   font-size: 0.72rem;
   font-weight: 700;
   padding: 1px 6px;

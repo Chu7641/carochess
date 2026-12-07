@@ -191,11 +191,13 @@ class Hub:
         if side is not None:
             room.seats[side].online -= 1
             if give_up and room.mode == "pvp":
+                keep_seat = getattr(room, "keep_seat_on_forfeit", False) and room.started and room.winner == 0
                 room.forfeit(side, "rời phòng")  # tính elo trước khi nhả ghế
                 self.rate(room)
-                # Phòng thành "đang chờ": ai cũng vào được, kể cả người vừa rời.
-                room.seats[side], room.request = None, None
-                room.seat_freed(side)
+                if not keep_seat:
+                    # Phòng thành "đang chờ": ai cũng vào được, kể cả người vừa rời.
+                    room.seats[side], room.request = None, None
+                    room.seat_freed(side)
         if not self.clients.get(room.code):
             room.empty_since = time.monotonic()
         client.room = None
@@ -242,6 +244,16 @@ class Hub:
         if room.mode != "pvp" or room.winner == EMPTY or room.rated:
             return
         room.rated = True
+        if hasattr(room, "ranked_tokens"):
+            tokens = room.ranked_tokens()
+            if len(tokens) < 2:
+                return
+            result = auth.record_ranked_game(tokens, getattr(room, "game_type", "caro"))
+            if result:
+                for seat in room.seats.values():
+                    if seat is not None and seat.token in result:
+                        seat.elo, seat.elo_delta = result[seat.token]
+            return
         x, o = room.seats[X], room.seats[O]
         if x is None or o is None:
             return
@@ -273,6 +285,7 @@ class Hub:
                            "cols": room.cols, "strict": getattr(room, "strict", False),
                            "moves": len(room.history),
                            "turnSeconds": room.turn_seconds,
+                           "maxPlayers": len(getattr(room, "active_colors", (1, 2))),
                            "players": [s.name for s in room.seats.values() if s is not None],
                            "viewers": len(self.clients[room.code])})
         # Phòng đang chờ lên đầu để vào nhanh.

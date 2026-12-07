@@ -23,13 +23,13 @@ const CONFIRM = {
 
 function formatElos(u) {
   const e = u.elos || {}
-  return `Caro ${e.caro ?? 1000} · Vây ${e.go ?? 1000} · Tướng ${e.xiangqi ?? 1000} · Hải ${e.battleship ?? 1000}`
+  return `Caro ${e.caro ?? 1000} · Vây ${e.go ?? 1000} · Tướng ${e.xiangqi ?? 1000} · Hải ${e.battleship ?? 1000} · Ngựa ${e.cangua ?? 1000}`
 }
 
 function allDefaultElo(u) {
   const e = u.elos
   if (!e) return u.elo === 1000
-  return ['caro', 'go', 'xiangqi', 'battleship'].every((g) => (e[g] ?? 1000) === 1000)
+  return ['caro', 'go', 'xiangqi', 'battleship', 'cangua'].every((g) => (e[g] ?? 1000) === 1000)
 }
 
 async function act(user, action) {

@@ -12,10 +12,10 @@ def test_per_game_elo_isolation_and_me(client):
     an = account(client, "elo_an")
     binh = account(client, "elo_binh")
 
-    # /api/me ban đầu có đủ 4 trò = 1000 và elo = 1000
+    # /api/me ban đầu có đủ các trò = 1000 và elo = 1000
     me_an = client.get("/api/me", headers=an).json()
     assert me_an["elo"] == 1000
-    assert me_an["elos"] == {"caro": 1000, "go": 1000, "xiangqi": 1000, "battleship": 1000}
+    assert me_an["elos"] == {g: 1000 for g in auth.ELO_GAMES}
 
     # Chơi 1 ván caro: An thắng (binh bỏ ván)
     with client.websocket_connect("/ws", headers=an) as a, \
@@ -36,9 +36,9 @@ def test_per_game_elo_isolation_and_me(client):
     # Elo caro đổi, các trò khác vẫn 1000; /api/me elo = max = 1016 (an) / 1000 (binh)
     me_an = client.get("/api/me", headers=an).json()
     me_binh = client.get("/api/me", headers=binh).json()
-    assert me_an["elos"] == {"caro": 1016, "go": 1000, "xiangqi": 1000, "battleship": 1000}
+    assert me_an["elos"] == {**{g: 1000 for g in auth.ELO_GAMES}, "caro": 1016}
     assert me_an["elo"] == 1016
-    assert me_binh["elos"] == {"caro": 984, "go": 1000, "xiangqi": 1000, "battleship": 1000}
+    assert me_binh["elos"] == {**{g: 1000 for g in auth.ELO_GAMES}, "caro": 984}
     assert me_binh["elo"] == 1000
 
     # Vào phòng Cờ tướng -> Seat.elo trong snapshot là 1000 (không lấy elo 1016 của Caro)
@@ -88,7 +88,7 @@ def test_elo_migration_from_old_db_is_idempotent(tmp_path, monkeypatch):
         pro_rows = db.execute("SELECT game, elo, games FROM elo_ratings WHERE user_id = 1").fetchall()
         newbie_rows = db.execute("SELECT game, elo FROM elo_ratings WHERE user_id = 2").fetchall()
 
-    assert len(pro_rows) == 4
+    assert len(pro_rows) == len(auth.ELO_GAMES)
     assert {r[0]: r[1] for r in pro_rows} == {g: 1120 for g in auth.ELO_GAMES}
     assert newbie_rows == []
 
@@ -131,15 +131,13 @@ def test_reset_elo_and_delete_user_clean_elo_ratings(client):
     # /api/admin/users có trường elos
     users = client.get("/api/admin/users", headers=admin).json()
     an_info = next(u for u in users if u["username"] == "rst_an")
-    assert an_info["elos"] == {"caro": 1016, "go": 1000, "xiangqi": 984, "battleship": 1000}
+    assert an_info["elos"] == {**{g: 1000 for g in auth.ELO_GAMES}, "caro": 1016, "xiangqi": 984}
 
     # Reset elo đưa mọi trò về 1000
     uid_an = user_id(client, admin, "rst_an")
     res = client.post(f"/api/admin/users/{uid_an}/reset-elo", headers=admin)
     assert res.status_code == 200
-    assert client.get("/api/me", headers=an).json()["elos"] == {
-        "caro": 1000, "go": 1000, "xiangqi": 1000, "battleship": 1000
-    }
+    assert client.get("/api/me", headers=an).json()["elos"] == {g: 1000 for g in auth.ELO_GAMES}
 
     # Xóa tài khoản -> xóa luôn dòng trong elo_ratings
     uid_binh = user_id(client, admin, "rst_binh")

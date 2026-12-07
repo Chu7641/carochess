@@ -1,6 +1,7 @@
 <script setup>
 import { reactive } from 'vue'
 import { createRoom, state } from '../../game.js'
+import { TURN_OPTIONS } from '../../games.js'
 
 defineProps({
   info: { type: Object, default: () => ({ canguaLevels: [] }) },
@@ -9,6 +10,7 @@ defineProps({
 const emit = defineEmits(['created'])
 
 const bot = reactive({ bots: 3, level: 1 })
+const pvp = reactive({ players: 2, turnSeconds: 30 })
 
 function startBot() {
   createRoom({
@@ -16,6 +18,16 @@ function startBot() {
     mode: 'bot',
     bots: bot.bots,
     level: bot.level,
+  })
+  emit('created')
+}
+
+function startPvp() {
+  createRoom({
+    game: 'cangua',
+    mode: 'pvp',
+    players: pvp.players,
+    turnSeconds: pvp.turnSeconds,
   })
   emit('created')
 }
@@ -50,11 +62,36 @@ function startBot() {
           </button>
         </div>
       </div>
-      <p class="small muted">
-        Bạn cầm quân Đỏ đi trước. Chế độ đấu người qua LAN sẽ có ở đợt tiếp theo.
-      </p>
       <button class="btn green block" :disabled="!state.connected" @click="startBot">
         Bắt đầu ván cờ cá ngựa
+      </button>
+    </div>
+
+    <div class="card subcard">
+      <h2>👥 Đấu người qua LAN</h2>
+      <div class="field">
+        <span>Số người chơi</span>
+        <div class="segmented">
+          <button :class="{ active: pvp.players === 2 }" @click="pvp.players = 2">2 người</button>
+          <button :class="{ active: pvp.players === 3 }" @click="pvp.players = 3">3 người</button>
+          <button :class="{ active: pvp.players === 4 }" @click="pvp.players = 4">4 người</button>
+        </div>
+      </div>
+      <div class="field">
+        <span>Mỗi lượt</span>
+        <div class="segmented">
+          <button
+            v-for="opt in TURN_OPTIONS"
+            :key="opt.value"
+            :class="{ active: pvp.turnSeconds === opt.value }"
+            @click="pvp.turnSeconds = opt.value"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+      <button class="btn blue block" :disabled="!state.connected" @click="startPvp">
+        Tạo phòng cờ cá ngựa
       </button>
     </div>
   </div>

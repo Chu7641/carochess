@@ -263,7 +263,10 @@ const currentTool = computed(() => getGameDef(selectedGame.value))
         </div>
 
         <div class="hub-tile-meta small muted">
-          <span v-if="r.rows && r.cols">{{ r.rows }}×{{ r.cols }}</span>
+          <span v-if="r.game === 'cangua' && r.status !== 'bot'">
+            👥 {{ r.players?.length || 0 }}/{{ r.maxPlayers || 2 }} người
+          </span>
+          <span v-else-if="r.rows && r.cols">{{ r.rows }}×{{ r.cols }}</span>
           <span v-else-if="r.size">{{ r.size }}×{{ r.size }}</span>
           <span v-if="r.status !== 'bot'">
             {{ r.turnSeconds === 0 ? '⏱ Không giới hạn' : `⏱ ${r.turnSeconds ?? 30} giây` }}

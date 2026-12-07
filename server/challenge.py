@@ -25,6 +25,8 @@ def status_in(room, token) -> str:
     side = room.side_of(token)
     if side is None:
         return "watching"
+    if side in getattr(room, "abandoned", ()):
+        return "watching"
     if room.mode == "bot":
         return "bot"
     if room.started and room.winner == 0 and not room.waiting:

@@ -14,10 +14,10 @@ def test_cangua_create_1_to_3_bots_and_reject_pvp_or_bad_inputs(client):
     with client.websocket_connect("/ws", headers=h) as ws:
         receive_until(ws, lambda m: m["type"] == "chat_history")
 
-        # Chế độ pvp chưa mở -> báo lỗi
-        ws.send_json({"type": "create", "game": "cangua", "mode": "pvp"})
+        # Chế độ sai -> báo lỗi
+        ws.send_json({"type": "create", "game": "cangua", "mode": "invalid"})
         err = next_msg(ws)
-        assert err["type"] == "error" and "đấu với máy" in err["message"]
+        assert err["type"] == "error"
 
         # Dữ liệu sai kiểu không được 500
         for bad_bots in (0, 4, -1, "2", True, [], {}, None):

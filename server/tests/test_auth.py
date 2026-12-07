@@ -22,7 +22,7 @@ def test_register_login_logout(client):
         "username": "Binh",
         "isAdmin": False,
         "elo": 1000,
-        "elos": {"caro": 1000, "go": 1000, "xiangqi": 1000, "battleship": 1000},
+        "elos": {"caro": 1000, "go": 1000, "xiangqi": 1000, "battleship": 1000, "cangua": 1000},
     }
     assert client.get("/api/me").json()["username"] == "Binh"
     client.post("/api/logout")

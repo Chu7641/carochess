@@ -52,7 +52,7 @@ def _verify(password, stored):
 
 START_ELO = 1000
 ELO_K = 32  # điểm tối đa một ván; hai người ngang elo: thắng +16, thua -16
-ELO_GAMES = ("caro", "go", "xiangqi", "battleship")
+ELO_GAMES = ("caro", "go", "xiangqi", "battleship", "cangua")
 
 
 def _elos_for_user(db, user_id):
@@ -277,6 +277,55 @@ def record_game(name_a, name_b, score_a, game="caro"):
                 (uid, game, new_elo),
             )
     return new_a, new_b, delta
+
+
+def record_ranked_game(ranked_names, game):
+    """Cập nhật elo cho ván N người (N >= 2) theo thứ hạng: mỗi cặp tính như một ván với K = 32/(N-1)."""
+    if game not in ELO_GAMES or len(ranked_names) < 2:
+        return None
+    n = len(ranked_names)
+    with closing(_db()) as db, db:
+        placeholders = ",".join("?" for _ in ranked_names)
+        users = {
+            row["username"]: row["id"]
+            for row in db.execute(
+                f"SELECT id, username FROM users WHERE username IN ({placeholders})",
+                tuple(ranked_names),
+            )
+        }
+        if len(users) < n:
+            return None
+        ids = [users[name] for name in ranked_names]
+        id_placeholders = ",".join("?" for _ in ids)
+        ratings = {
+            row["user_id"]: row["elo"]
+            for row in db.execute(
+                f"SELECT user_id, elo FROM elo_ratings WHERE game = ? AND user_id IN ({id_placeholders})",
+                (game, *ids),
+            )
+        }
+        elos = [ratings.get(uid, START_ELO) for uid in ids]
+        k = ELO_K / (n - 1)
+        raw_deltas = [0.0] * n
+        for i in range(n):
+            for j in range(i + 1, n):
+                exp_i = 1.0 / (1.0 + 10.0 ** ((elos[j] - elos[i]) / 400.0))
+                d = k * (1.0 - exp_i)
+                raw_deltas[i] += d
+                raw_deltas[j] -= d
+        result = {}
+        for idx, name in enumerate(ranked_names):
+            delta = round(raw_deltas[idx])
+            new_elo = elos[idx] + delta
+            db.execute(
+                """
+                INSERT INTO elo_ratings (user_id, game, elo, games) VALUES (?, ?, ?, 1)
+                ON CONFLICT(user_id, game) DO UPDATE SET elo = excluded.elo, games = games + 1
+                """,
+                (ids[idx], game, new_elo),
+            )
+            result[name] = (new_elo, delta)
+    return result
 
 
 def elo_leaderboard(user_id, game="caro", limit=50):

@@ -38,6 +38,7 @@ const ELO_LABELS = [
   ['go', 'Cờ vây'],
   ['xiangqi', 'Cờ tướng'],
   ['battleship', 'Hải chiến'],
+  ['cangua', 'Cờ cá ngựa'],
 ]
 
 const displayElo = computed(() => {

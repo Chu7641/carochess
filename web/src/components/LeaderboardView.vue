@@ -7,6 +7,7 @@ const ELO_GAMES = [
   { id: 'go', name: 'Cờ vây' },
   { id: 'xiangqi', name: 'Cờ tướng' },
   { id: 'battleship', name: 'Hải chiến' },
+  { id: 'cangua', name: 'Cờ cá ngựa' },
 ]
 
 function loadEloGame() {

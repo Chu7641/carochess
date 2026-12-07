@@ -97,6 +97,7 @@ def make_cangua_room(code: str, msg: dict[str, Any]) -> CanguaRoom:
             msg.get("mode"),
             bots=msg.get("bots", 3),
             level=msg.get("level", 1),
+            players=msg.get("players", 2),
         ),
         msg,
     )
