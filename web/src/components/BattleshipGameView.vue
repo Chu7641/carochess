@@ -1,6 +1,6 @@
 <script setup>
-import { computed, watch } from 'vue'
-import { fire, placeRandom, placeShips, showError } from '../game.js'
+import { computed } from 'vue'
+import { fire, placeRandom, placeShips } from '../game.js'
 import { useRoomView } from '../room.js'
 import BattleshipShip from './BattleshipShip.vue'
 import PlacementPanel from './battleship/PlacementPanel.vue'
@@ -45,15 +45,6 @@ const canShoot = computed(() =>
 const iAmPlaced = computed(() => {
   if (!you.value) return false
   return room.value?.placed?.includes(you.value) || room.value?.ready?.includes(you.value)
-})
-
-watch(() => room.value?.notice, (notice) => {
-  if (notice && !notice.includes('Trúng') && !notice.includes('trúng') &&
-      !notice.includes('Đánh chìm') && !notice.includes('đánh chìm') &&
-      !notice.includes('Trượt') && !notice.includes('trượt') &&
-      !notice.includes('bắt đầu') && !notice.includes('Bắt đầu')) {
-    showError(notice)
-  }
 })
 
 function onConfirmPlacement(ships) {

@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, watch } from 'vue'
-import { checkSession, chooseGame, joinRoom, logout, state, ui } from './game.js'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { checkSession, chooseGame, joinRoom, logout, showInfo, state, ui } from './game.js'
+import { alerts, setNotify, setSound } from './alerts.js'
 import { TITLES } from './games.js'
 import LoginView from './components/LoginView.vue'
 import HubView from './components/HubView.vue'
@@ -59,7 +60,40 @@ const eloTitle = computed(() => {
   return ELO_LABELS.map(([k, label]) => `${label}: ${u.elos[k] ?? 1000}`).join(' · ')
 })
 
-onMounted(checkSession)
+const alertMenuOpen = ref(false)
+const alertWrapRef = ref(null)
+
+async function onToggleNotify(e) {
+  const want = e.target.checked
+  const ok = await setNotify(want)
+  if (want && !ok) {
+    e.target.checked = false
+    showInfo('Trình duyệt không cho phép hiện thông báo.')
+  }
+}
+
+function onDocClick(e) {
+  if (alertMenuOpen.value && alertWrapRef.value && !alertWrapRef.value.contains(e.target)) {
+    alertMenuOpen.value = false
+  }
+}
+
+function onKeydown(e) {
+  if (e.key === 'Escape' && alertMenuOpen.value) {
+    alertMenuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  checkSession()
+  document.addEventListener('click', onDocClick)
+  window.addEventListener('keydown', onKeydown)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClick)
+  window.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <template>
@@ -76,6 +110,36 @@ onMounted(checkSession)
             :title="state.connected ? 'Đã kết nối' : 'Đang kết nối lại…'"></span>
       <button class="name" :disabled="!!state.code" title="Đổi mật khẩu"
               @click="chooseGame('password')">{{ state.user.username }}</button>
+      <div ref="alertWrapRef" class="alert-wrap">
+        <button
+          type="button"
+          class="alert-icon-btn"
+          :title="alerts.sound ? 'Tắt âm thanh' : 'Bật âm thanh'"
+          :aria-label="alerts.sound ? 'Tắt âm thanh' : 'Bật âm thanh'"
+          @click="setSound(!alerts.sound)"
+        >
+          {{ alerts.sound ? '🔔' : '🔕' }}
+        </button>
+        <button
+          type="button"
+          class="alert-icon-btn"
+          title="Cài đặt âm thanh và thông báo"
+          aria-label="Cài đặt âm thanh và thông báo"
+          @click="alertMenuOpen = !alertMenuOpen"
+        >
+          ⚙
+        </button>
+        <div v-if="alertMenuOpen" class="card alert-menu" role="menu">
+          <label class="alert-option">
+            <input type="checkbox" :checked="alerts.sound" @change="setSound($event.target.checked)" />
+            <span>Âm thanh</span>
+          </label>
+          <label v-if="alerts.canNotify" class="alert-option">
+            <input type="checkbox" :checked="alerts.notify" @change="onToggleNotify" />
+            <span>Thông báo khi ở tab khác</span>
+          </label>
+        </div>
+      </div>
       <span class="elo" :title="eloTitle">{{ displayElo }} elo</span>
       <span v-if="state.user.isAdmin" class="badge">Admin</span>
       <button class="btn small" @click="logout">Đăng xuất</button>
@@ -107,7 +171,14 @@ onMounted(checkSession)
   <ChatWidget v-if="state.user" />
   <ChallengeToasts v-if="state.user" />
   <Transition name="toast">
-    <div v-if="state.error" class="toast" role="alert">{{ state.error }}</div>
+    <div
+      v-if="state.error"
+      class="toast"
+      :class="{ 'toast-info': state.errorType === 'info' }"
+      :role="state.errorType === 'info' ? 'status' : 'alert'"
+    >
+      {{ state.error }}
+    </div>
   </Transition>
 </template>
 
@@ -150,6 +221,54 @@ main { padding: 16px; max-width: 1280px; margin: 0 auto; }
   border-radius: 10px;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
   max-width: calc(100vw - 32px);
+}
+.toast.toast-info {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-left: 4px solid var(--blue);
+}
+.alert-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.alert-icon-btn {
+  border: 0;
+  background: rgb(255 255 255 / 0.12);
+  color: inherit;
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+}
+.alert-icon-btn:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+.alert-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  min-width: 220px;
+  padding: 10px 12px;
+  color: var(--text);
+  display: grid;
+  gap: 8px;
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.25);
+}
+.alert-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
 }
 .toast-enter-active, .toast-leave-active { transition: opacity 0.2s, transform 0.2s; }
 .toast-enter-from, .toast-leave-to { opacity: 0; transform: translate(-50%, 10px); }

@@ -1,5 +1,7 @@
 // Tài khoản + kết nối WebSocket dùng chung cho cả ứng dụng. Giao thức: xem server/app.py.
 import { reactive } from 'vue'
+import { GAMES } from './games.js'
+import { notifyBrowser, playChallenge, playChat, playResult, playTurn } from './alerts.js'
 
 export const X = 1
 export const O = 2
@@ -30,6 +32,7 @@ export const state = reactive({
   code: null,   // mã phòng đang ở
   room: null,   // trạng thái phòng do máy chủ gửi
   error: '',
+  errorType: 'error',  // 'error' (đỏ) | 'info' (trung tính)
   chat: { lobby: [], room: [], unread: { lobby: 0, room: 0 } },
   online: [],     // [{name, status, room, game}] người đang online
   challenges: [], // lời thách gửi tới mình: {id, from, game, turnSeconds, expiresAt}
@@ -54,8 +57,24 @@ let errorTimer = null
 
 export function showError(message) {
   state.error = message
+  state.errorType = 'error'
   clearTimeout(errorTimer)
   errorTimer = setTimeout(() => { state.error = '' }, 4000)
+}
+
+export function showInfo(message) {
+  state.error = message
+  state.errorType = 'info'
+  clearTimeout(errorTimer)
+  errorTimer = setTimeout(() => { state.error = '' }, 4000)
+}
+
+const gameName = (id) => GAMES.find((g) => g.id === (id || 'caro'))?.name || 'Trò chơi'
+
+function isMyTurn(r) {
+  if (!r || r.winner !== 0 || !r.started || r.you == null) return false
+  if (r.game === 'battleship' && r.phase !== 'playing') return false
+  return r.current === r.you
 }
 
 // ---------- tài khoản ----------
@@ -133,7 +152,19 @@ function handle(msg) {
   } else if (msg.type === 'state') {
     msg.room.receivedAt = Date.now()  // turnLeft tính từ lúc nhận, đồng hồ máy chủ có thể lệch
     if (msg.room.code === state.code) {
-      state.room = msg.room
+      const prev = state.room
+      const next = msg.room
+      state.room = next
+      // Đặt âm thanh + thông báo tại đây (1 kết nối WebSocket chung cho cả cửa sổ chính và PiP) để không kêu trùng.
+      if (prev && prev.code === next.code) {
+        if (prev.winner === 0 && next.winner !== 0 && next.you != null) {
+          const outcome = next.winner === -1 ? 'draw' : next.winner === next.you ? 'win' : 'lose'
+          playResult(outcome)
+        } else if (isMyTurn(next) && !isMyTurn(prev)) {
+          playTurn()
+          notifyBrowser(`Tới lượt bạn — ${gameName(next.game)}`)
+        }
+      }
     }
     const elo = msg.room.players?.[String(msg.room.you)]?.elo  // elo mới sau mỗi ván
     if (elo != null && state.user) {
@@ -149,14 +180,22 @@ function handle(msg) {
       state.chat.room = msg.messages || []
     }
   } else if (msg.type === 'chat') {
+    const fromOther = msg.message?.name && msg.message.name !== state.user?.username
     if (msg.channel === 'lobby') {
       state.chat.lobby.push(msg.message)
       if (state.chat.lobby.length > 100) state.chat.lobby.shift()
       if (!(chatView.open && chatView.channel === 'lobby')) state.chat.unread.lobby++
+      if (fromOther && (!chatView.open || document.hidden)) playChat()
     } else if (msg.channel === 'room' && msg.room === state.code) {
       state.chat.room.push(msg.message)
       if (state.chat.room.length > 50) state.chat.room.shift()
       if (!(chatView.open && chatView.channel === 'room')) state.chat.unread.room++
+      if (fromOther) {
+        playChat()
+        const raw = msg.message.text || ''
+        const snippet = raw.length > 60 ? `${raw.slice(0, 60)}…` : raw
+        notifyBrowser(`${msg.message.name}: ${snippet}`)
+      }
     }
   } else if (msg.type === 'online') {
     state.online = msg.users || []
@@ -164,6 +203,10 @@ function handle(msg) {
     const list = msg.type === 'challenge' ? state.challenges : state.outgoing
     if (!list.some((c) => c.id === msg.id)) {
       list.push({ ...msg, expiresAt: Date.now() + (msg.expiresIn || 0) * 1000 })
+      if (msg.type === 'challenge') {
+        playChallenge()
+        notifyBrowser(`${msg.from} thách bạn chơi ${gameName(msg.game)}`)
+      }
     }
   } else if (msg.type === 'challenge_closed') {
     state.challenges = state.challenges.filter((c) => c.id !== msg.id)
@@ -171,7 +214,7 @@ function handle(msg) {
     state.outgoing = state.outgoing.filter((c) => c.id !== msg.id)
     const why = { declined: 'đã từ chối lời thách đấu.', expired: 'không trả lời, lời thách đã hết hạn.',
                   offline: 'đã thoát, lời thách bị hủy.' }[msg.reason]
-    if (mine && why) showError(`${msg.to} ${why}`)
+    if (mine && why) showInfo(`${msg.to} ${why}`)  // tin bình thường, không phải lỗi
   } else if (msg.type === 'error') {
     showError(msg.message)
     // Vào phòng thất bại (mã sai, phòng đã bị xóa): quay lại sảnh.

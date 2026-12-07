@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { move, respond, showError, sideName, toggleReady, undo, X, O } from '../game.js'
+import { move, respond, showInfo, sideName, toggleReady, undo, X, O } from '../game.js'
 import { useRoomView } from '../room.js'
 import CaroBoard from './CaroBoard.vue'
 import PlayerList from './room/PlayerList.vue'
@@ -35,7 +35,7 @@ const thinkingSince = ref(0)
 
 watch(() => room.value?.botThinking, (on) => { if (on) thinkingSince.value = Date.now() },
       { immediate: true })
-watch(() => room.value?.notice, (notice) => { if (notice) showError(notice) })
+watch(() => room.value?.notice, (notice) => { if (notice && !room.value?.winner) showInfo(notice) })
 
 const status = computed(() => {
   const r = room.value

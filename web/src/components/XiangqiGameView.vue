@@ -3,7 +3,7 @@ import { computed, watch } from 'vue'
 import {
   movePiece,
   respond,
-  showError,
+  showInfo,
   toggleReady,
   undo,
 } from '../game.js'
@@ -45,8 +45,8 @@ const {
 
 const canPlay = computed(() => playing.value && you.value === room.value?.current && (!isBot.value || !room.value?.botThinking))
 watch(() => room.value?.notice, (notice) => {
-  if (notice && notice !== 'Chiếu tướng!') {
-    showError(notice)
+  if (notice && notice !== 'Chiếu tướng!' && !room.value?.winner) {
+    showInfo(notice)
   }
 })
 
