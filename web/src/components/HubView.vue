@@ -6,6 +6,7 @@ import CreateCaro from './create/CreateCaro.vue'
 import CreateGo from './create/CreateGo.vue'
 import CreateXiangqi from './create/CreateXiangqi.vue'
 import CreateBattleship from './create/CreateBattleship.vue'
+import CreateCangua from './create/CreateCangua.vue'
 import OnlinePanel from './OnlinePanel.vue'
 
 const ROOM_GAMES = GAMES.filter((g) => g.kind === 'room')
@@ -176,6 +177,13 @@ const currentTool = computed(() => getGameDef(selectedGame.value))
           @click="selectFilter('battleship')"
         >
           Hải chiến
+        </button>
+        <button
+          type="button"
+          :class="{ active: roomFilter === 'cangua' }"
+          @click="selectFilter('cangua')"
+        >
+          Cờ cá ngựa
         </button>
       </div>
 
@@ -380,6 +388,11 @@ const currentTool = computed(() => getGameDef(selectedGame.value))
           />
           <CreateBattleship
             v-else-if="selectedGame === 'battleship'"
+            :info="info"
+            @created="closeModal"
+          />
+          <CreateCangua
+            v-else-if="selectedGame === 'cangua'"
             :info="info"
             @created="closeModal"
           />

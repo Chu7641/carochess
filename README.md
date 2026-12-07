@@ -11,6 +11,7 @@ Nền tảng chơi nhiều trò chơi qua trình duyệt trong mạng LAN (hỗ 
   - Đấu máy 3 mức: Dễ (ngẫu nhiên + quét lân cận), Vừa (quét ô chẵn lẻ + theo trục), Khó (bản đồ mật độ xác suất và truy kích cụm tàu).
   - Đấu người qua LAN: Mỗi bên xếp tàu bí mật; cả hai xếp xong ván bắt đầu (Bên 1 bắn trước). Đồng hồ 30s mỗi lượt, tính elo, đổi bên sau mỗi ván; người xem theo dõi được cả 2 bàn cờ song song.
   - Chống gian lận/lộ thông tin: Client chỉ nhận tọa độ phát bắn và tàu đối phương đã chìm; vị trí tàu chưa chìm chỉ được tiết lộ khi ván đấu kết thúc.
+- **Cờ cá ngựa:** Bàn chuẩn 15×15, đường đua 52 ô theo chiều kim đồng hồ, 4 màu (Đỏ, Xanh lá, Vàng, Xanh dương), mỗi màu 4 ngựa. Xúc xắc do máy chủ đổ (`secrets`), chỉ đổ 6 mới được ra quân, đổ 1 được chọn đi 1 ô hoặc nhảy tới ô cửa chuồng gần nhất phía trước, được nhảy qua ngựa khác, đá ngựa đối thủ về chuồng, cấm dừng ô cùng màu (bị chặn chỉ vì ngựa mình được đổ lại tối đa 3 lần), dừng đúng cửa chuồng rồi lên chuồng đích 1–6 (bậc 6 về đích). Đổ 6 thêm lượt. Xếp hạng Nhất/Nhì/Ba/Bét và tự tua nhanh khi chỉ còn bot. Hiện hỗ trợ chế độ đấu với 1–3 máy (3 mức Dễ/Vừa/Khó).
 - **Dò mìn:** Chơi một người theo phong cách Windows cổ điển với 3 mức độ (Dễ 9×9 10 mìn, Vừa 16×16 40 mìn, Khó 16×30 99 mìn). Lần mở đầu luôn an toàn, hỗ trợ mở lan (chording), cắm cờ (chuột phải hoặc giữ 400ms trên màn hình cảm ứng). Máy chủ giữ lời giải và tự bấm giờ chống gian lận.
 - **Sudoku:** Chơi một người điền các chữ số 1–9 vào lưới 9×9 sao cho không trùng hàng, cột và khối 3×3 (3 độ khó: Dễ, Vừa, Khó). Máy chủ sinh đề duy nhất, tự bấm giờ, lưu kỷ lục cá nhân và xếp hạng thời gian; hỗ trợ tính năng gợi ý nước đi (không tính kỷ lục).
 
@@ -108,6 +109,7 @@ Cài đặt thư viện dev:
 .venv\Scripts\python.exe go_game.py --self-test          # cờ vây: luật, đếm điểm, bot
 .venv\Scripts\python.exe xiangqi_game.py --self-test    # cờ tướng: luật, perft, bot
 .venv\Scripts\python.exe battleship_game.py --self-test# hải chiến: xếp tàu, bắn chìm, bot
+.venv\Scripts\python.exe cangua_game.py --self-test    # cờ cá ngựa: luật, xếp hạng, bot
 .venv\Scripts\python.exe minesweeper_game.py --self-test # dò mìn: luật, mở lan, chording
 .venv\Scripts\python.exe sudoku_game.py --self-test    # sudoku: sinh đề duy nhất, giải, gợi ý
 ```
@@ -133,6 +135,7 @@ caro_game.py          Engine cờ caro (luật, bot) + game desktop pygame
 go_game.py            Engine cờ vây: luật, đếm điểm, bot Monte Carlo
 xiangqi_game.py       Engine cờ tướng: luật, bot alpha-beta
 battleship_game.py    Engine hải chiến: xếp tàu, bắn chìm, bot xác suất
+cangua_game.py        Engine cờ cá ngựa: luật 15×15, xếp hạng, bot 3 mức
 minesweeper_game.py   Engine dò mìn: luật, mở lan, chording
 sudoku_game.py        Engine sudoku: sinh đề duy nhất, giải, gợi ý
 GEMINI.md             Quy tắc và kiến trúc cho agent viết code
@@ -149,6 +152,7 @@ server/
   go_room.py, go_bot.py                 Phòng chơi và bot cờ vây
   xiangqi_room.py, xiangqi_bot.py       Phòng chơi và bot cờ tướng
   battleship_room.py, battleship_bot.py Phòng chơi và bot hải chiến
+  cangua_room.py, cangua_bot.py         Phòng chơi và bot cờ cá ngựa
   mines.py            Quản lý phiên chơi dò mìn
   sudoku.py           Quản lý phiên chơi sudoku
   tests/              Kiểm thử máy chủ chia theo từng trò (pytest)
@@ -168,8 +172,9 @@ web/
     GoGameView / GoBoard (cờ vây)
     XiangqiGameView / XiangqiBoard (cờ tướng)
     BattleshipGameView / BattleshipShip (hải chiến)
+    CanguaGameView (cờ cá ngựa)
     MinesweeperView, SudokuView
-    create/           Form tạo phòng từng trò (CreateCaro, CreateGo, CreateXiangqi, CreateBattleship)
+    create/           Form tạo phòng từng trò (CreateCaro, CreateGo, CreateXiangqi, CreateBattleship, CreateCangua)
     room/             Component thanh bên dùng chung (PlayerList, RequestBox, InviteBox)
     battleship/       Component hải chiến (SeaBoard, PlacementPanel, BattlePanel)
 ```

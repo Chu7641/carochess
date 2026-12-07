@@ -109,24 +109,37 @@ export function useRoomView(options = {}) {
     const me = you.value
     const name = player(winner)?.name ?? (options.sideName ? options.sideName(winner) : `Bên ${winner}`)
     const delta = me != null ? player(me)?.eloDelta : null
-    let title, tone
-    if (winner === -1) {
-      title = '🤝 Hòa!'
-      tone = 'draw'
-    } else if (me == null) {
-      title = `🏆 ${name} thắng!`
-      tone = 'info'
-    } else if (winner === me) {
-      title = '🎉 Bạn thắng!'
-      tone = 'win'
-    } else {
-      title = '😞 Bạn thua'
-      tone = 'lose'
+    let title, tone, detail = r.notice || ''
+    if (typeof options.resultTitle === 'function') {
+      const custom = options.resultTitle(r, me)
+      if (typeof custom === 'string') {
+        title = custom
+        tone = winner === me ? 'win' : 'info'
+      } else if (custom) {
+        title = custom.title
+        tone = custom.tone || 'info'
+        if (custom.detail != null) detail = custom.detail
+      }
+    }
+    if (!title) {
+      if (winner === -1) {
+        title = '🤝 Hòa!'
+        tone = 'draw'
+      } else if (me == null) {
+        title = `🏆 ${name} thắng!`
+        tone = 'info'
+      } else if (winner === me) {
+        title = '🎉 Bạn thắng!'
+        tone = 'win'
+      } else {
+        title = '😞 Bạn thua'
+        tone = 'lose'
+      }
     }
     result.value = {
       title,
       tone,
-      detail: r.notice || '',
+      detail,
       elo: delta ? `${delta > 0 ? '+' : ''}${delta} elo` : '',
       canRestart: me != null,
     }

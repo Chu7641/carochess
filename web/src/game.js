@@ -284,6 +284,8 @@ export const movePiece = (fr, fc, tr, tc) => send({ type: 'move_piece', fr, fc, 
 export const placeShips = (ships) => send({ type: 'place_ships', ships })
 export const placeRandom = () => send({ type: 'place_ships', random: true })
 export const fire = (r, c) => send({ type: 'fire', r, c })
+export const rollDice = () => send({ type: 'roll' })
+export const moveHorse = (horse, jump = false) => send({ type: 'move_horse', horse, jump })
 export const undo = () => send({ type: 'undo' })
 export const restart = () => send({ type: 'restart' })
 export const passTurn = () => send({ type: 'pass' })

@@ -4,6 +4,7 @@ import GameView from './GameView.vue'
 import GoGameView from './GoGameView.vue'
 import XiangqiGameView from './XiangqiGameView.vue'
 import BattleshipGameView from './BattleshipGameView.vue'
+import CanguaGameView from './CanguaGameView.vue'
 
 // Nội dung cửa sổ nhỏ (Picture-in-Picture): đúng màn chơi đang mở, hiển thị ở chế độ gọn.
 </script>
@@ -15,6 +16,7 @@ import BattleshipGameView from './BattleshipGameView.vue'
       <GoGameView v-else-if="state.room.game === 'go'" />
       <XiangqiGameView v-else-if="state.room.game === 'xiangqi'" />
       <BattleshipGameView v-else-if="state.room.game === 'battleship'" />
+      <CanguaGameView v-else-if="state.room.game === 'cangua'" />
     </template>
     <p v-else class="muted mini-empty">Bạn không còn ở trong phòng nào. Có thể đóng cửa sổ này.</p>
   </main>

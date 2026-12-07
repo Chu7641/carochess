@@ -13,11 +13,13 @@ from server.game import Room, parse_turn_seconds
 from server.go_room import GoRoom
 from server.xiangqi_room import XiangqiRoom
 from server.battleship_room import BattleshipRoom
+from server.cangua_room import CanguaRoom
 
 from server.bot import BotDriver
 from server.go_bot import GoBotDriver
 from server.xiangqi_bot import XiangqiBotDriver
 from server.battleship_bot import BattleshipBotDriver
+from server.cangua_bot import CanguaBotDriver
 
 
 @dataclass
@@ -88,6 +90,18 @@ def make_battleship_room(code: str, msg: dict[str, Any]) -> BattleshipRoom:
     )
 
 
+def make_cangua_room(code: str, msg: dict[str, Any]) -> CanguaRoom:
+    return _with_turn_seconds(
+        CanguaRoom(
+            code,
+            msg.get("mode"),
+            bots=msg.get("bots", 3),
+            level=msg.get("level", 1),
+        ),
+        msg,
+    )
+
+
 GAMES: dict[str, GameSpec] = {
     "caro": GameSpec(
         name="caro",
@@ -116,6 +130,13 @@ GAMES: dict[str, GameSpec] = {
         default_side=1,
         make_room=make_battleship_room,
         make_bot=lambda room, loop, on_change: BattleshipBotDriver(room, loop, on_change),
+    ),
+    "cangua": GameSpec(
+        name="cangua",
+        room_cls=CanguaRoom,
+        default_side=1,
+        make_room=make_cangua_room,
+        make_bot=lambda room, loop, on_change: CanguaBotDriver(room, loop, on_change),
     ),
 }
 

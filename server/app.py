@@ -12,6 +12,8 @@ Giao thức WebSocket (/ws), mọi tin nhắn là JSON có trường "type":
     place_ships {ships | random: true}    hải chiến
     fire        {r, c}                    hải chiến
     pass        {}                        cờ vây
+    roll        {}                        cờ cá ngựa: đổ xúc xắc
+    move_horse  {horse: 0..3, jump?: bool} cờ cá ngựa: chọn ngựa đi (jump: đổ 1 nhảy tới cửa chuồng gần nhất)
     undo        {}                        đấu người: thành yêu cầu, chờ đối thủ đồng ý
     restart     {}                        đấu người, ván đang dở: người bấm bị tính thua
     ready       {}                        đấu người: bật/tắt sẵn sàng; cả hai sẵn sàng thì ván bắt đầu
@@ -54,6 +56,7 @@ from minesweeper_game import MINES_LEVELS
 from sudoku_game import SUDOKU_LEVELS, SudokuGame, generate as generate_sudoku
 from xiangqi_game import XIANGQI_LEVELS
 from battleship_game import BATTLESHIP_LEVELS
+from cangua_game import CANGUA_LEVELS
 
 from . import auth, mines, sudoku
 from .challenge import STATUS_ORDER, TTL as CHALLENGE_TTL, ChallengeStore, status_in
@@ -452,6 +455,8 @@ def info():
                           for i, (name, seconds) in enumerate(XIANGQI_LEVELS)],
         "battleshipLevels": [{"id": i, "name": name, "seconds": seconds}
                              for i, (name, seconds) in enumerate(BATTLESHIP_LEVELS)],
+        "canguaLevels": [{"id": i, "name": name, "seconds": seconds}
+                         for i, (name, seconds) in enumerate(CANGUA_LEVELS)],
         "goSizes": list(GO_SIZES),
         "minesLevels": [{"id": k, "name": name, "rows": r, "cols": c, "mines": m}
                         for k, (name, r, c, m) in MINES_LEVELS.items()],
@@ -740,7 +745,7 @@ async def handle(client, msg):
     if room is None:
         raise GameError("Bạn chưa vào phòng nào.")
     side = room.side_of(client.token)
-    if kind in ("move", "move_piece", "place_ships", "fire", "pass"):
+    if kind in ("move", "move_piece", "place_ships", "fire", "pass", "roll", "move_horse"):
         actions = getattr(room, "actions", {})
         handler = actions.get(kind)
         if handler is not None:
@@ -755,6 +760,8 @@ async def handle(client, msg):
                 raise GameError("Phòng này không phải cờ tướng.")
             elif kind in ("place_ships", "fire"):
                 raise GameError("Phòng này không phải hải chiến.")
+            elif kind in ("roll", "move_horse"):
+                raise GameError("Phòng này không phải cờ cá ngựa.")
             elif kind == "pass":
                 raise GameError("Trò chơi này không có tính năng bỏ lượt.")
             raise GameError("Lệnh không hợp lệ.")

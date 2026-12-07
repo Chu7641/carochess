@@ -11,6 +11,7 @@ import XiangqiGameView from './components/XiangqiGameView.vue'
 import MinesweeperView from './components/MinesweeperView.vue'
 import SudokuView from './components/SudokuView.vue'
 import BattleshipGameView from './components/BattleshipGameView.vue'
+import CanguaGameView from './components/CanguaGameView.vue'
 import LeaderboardView from './components/LeaderboardView.vue'
 import AdminView from './components/AdminView.vue'
 import PasswordView from './components/PasswordView.vue'
@@ -156,6 +157,7 @@ onUnmounted(() => {
       <GoGameView v-else-if="state.room.game === 'go'" />
       <XiangqiGameView v-else-if="state.room.game === 'xiangqi'" />
       <BattleshipGameView v-else-if="state.room.game === 'battleship'" />
+      <CanguaGameView v-else-if="state.room.game === 'cangua'" />
     </template>
 
     <!-- CÁC MÀN HÌNH RIÊNG BIỆT -->
