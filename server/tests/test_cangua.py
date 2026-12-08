@@ -161,3 +161,56 @@ def test_cangua_info_endpoint_has_levels(client):
     info = client.get("/api/info", headers=h).json()
     assert "canguaLevels" in info
     assert [lvl["name"] for lvl in info["canguaLevels"]] == ["Dễ", "Vừa", "Khó"]
+
+
+def test_cangua_bot_really_moves_a_horse(client, monkeypatch):
+    """Bot phải ĐI được ngựa, không chỉ đổ xúc xắc (lỗi bot gọi move_horse sai chữ ký chỉ hiện trong log nền)."""
+    monkeypatch.setattr(cangua_bot.CanguaBotDriver, "step_delay", 0.01)
+    rolls = iter([5, 2] + [2] * 50)  # người: 3 (không ra được, mất lượt); bot: 6 (ra quân) rồi 3...
+    monkeypatch.setattr("cangua_game.secrets.randbelow", lambda n: next(rolls, 2))
+    h = account(client, "cg_botmove")
+    with client.websocket_connect("/ws", headers=h) as ws:
+        ws.send_json({"type": "create", "game": "cangua", "mode": "bot", "bots": 1, "level": 1})
+        state_where(ws, lambda r: r["game"] == "cangua")
+        rolls = iter([2, 5, 2] + [2] * 50)  # người đổ 3 -> mất lượt; bot đổ 6 -> ra quân, rồi đổ 3
+        code = next(c for c, r in hub.rooms.items() if getattr(r, "game_type", "") == "cangua")
+        room, bot = hub.rooms[code], hub.bots[code]
+        ws.send_json({"type": "roll"})
+        # Chờ tối đa 5 giây (không chờ tin WebSocket vô hạn: bot lỗi thì không có tin nào để chờ).
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not bot.failed:
+            if any(p[0] == "track" for p in room.engine.horses[GREEN]):
+                break
+            time.sleep(0.05)
+        assert not bot.failed, "bot gặp lỗi khi đi ngựa"
+        assert any(p[0] == "track" for p in room.engine.horses[GREEN]), "bot không đi được ngựa nào"
+
+
+def test_cangua_human_jump_over_websocket(client, monkeypatch):
+    h = account(client, "cg_jump")
+    with client.websocket_connect("/ws", headers=h) as ws:
+        ws.send_json({"type": "create", "game": "cangua", "mode": "bot", "bots": 1, "level": 0})
+        st = state_where(ws, lambda r: r["game"] == "cangua")
+        room = hub.rooms[st["code"]]
+        room.engine.horses[RED][0] = ("track", 3)  # cửa chuồng gần nhất phía trước: quãng 11
+        monkeypatch.setattr("cangua_game.secrets.randbelow", lambda n: 0)  # đổ 1
+        ws.send_json({"type": "roll"})
+        st = state_where(ws, lambda r: r["phase"] == "move" and r["dice"] == 1)
+        assert any(m["jump"] for m in st["legalMoves"])
+        ws.send_json({"type": "move_horse", "horse": 0, "jump": "co"})  # sai kiểu -> lỗi
+        assert next_msg(ws)["type"] == "error"
+        ws.send_json({"type": "move_horse", "horse": 0, "jump": True})
+        st = state_where(ws, lambda r: r["horses"][str(RED)][0].get("dist") == 11)
+        assert any("nhảy" in line for line in st["log"])
+
+
+def test_cangua_pvp_timeout_autoplay_with_legal_moves(client):
+    """Hết giờ khi CÓ nước đi: máy đi giúp bằng bot (choose_move trả (ngựa, nhảy))."""
+    from server.cangua_room import CanguaRoom
+    room = CanguaRoom("TOUT", "pvp", players=2)
+    room.started = True
+    room.engine.horses[RED][0] = ("track", 3)
+    room.engine.dice, room.engine.phase = 4, "move"
+    room.timeout()
+    assert room.engine.horses[RED][0] == ("track", 7)
+    assert room.current == YELLOW

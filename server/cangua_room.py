@@ -36,7 +36,7 @@ class CanguaRoom(Room):
     move_error = "Phòng cờ cá ngựa dùng lệnh đổ xúc xắc (roll) và đi ngựa (move_horse)."
     actions = {
         "roll": lambda room, side, msg: room.roll(side),
-        "move_horse": lambda room, side, msg: room.move_horse(side, msg.get("horse")),
+        "move_horse": lambda room, side, msg: room.move_horse(side, msg.get("horse"), msg.get("jump", False)),
     }
 
     def __init__(self, code: str, mode: Any, bots: Any = 3, level: Any = 1, players: Any = 2):
@@ -232,8 +232,8 @@ class CanguaRoom(Room):
             self.engine.roll()
         moves = self.engine.legal_moves()
         if moves:
-            horse = choose_move(self.engine, level=1)
-            res = self.engine.apply(horse)
+            horse, jump = choose_move(self.engine, level=1)  # trả (ngựa, có nhảy không)
+            res = self.engine.apply(horse, jump)
             self.history.append((c, horse, res["dice"]))
             self._add_log(f"{self._seat_name(c)} hết giờ, máy đi giúp.")
             if res["rankPos"] is not None:
@@ -299,7 +299,7 @@ class CanguaRoom(Room):
         self._sync_from_engine()
         self._maybe_fast_forward()
 
-    def move_horse(self, side: int | None, horse: Any):
+    def move_horse(self, side: int | None, horse: Any, jump: Any = False):
         if self.winner != 0:
             raise GameError("Ván cờ đã kết thúc.")
         if side is None:
@@ -316,10 +316,12 @@ class CanguaRoom(Room):
             raise GameError("Hãy đổ xúc xắc trước khi chọn ngựa.")
         if isinstance(horse, bool) or not isinstance(horse, int) or not (0 <= horse <= 3):
             raise GameError("Ngựa được chọn không hợp lệ.")
+        if not isinstance(jump, bool):
+            raise GameError("Lựa chọn nhảy không hợp lệ.")
 
         self.timeout_streaks[side] = 0
         try:
-            res = self.engine.apply(horse)
+            res = self.engine.apply(horse, jump)
         except ValueError as exc:
             raise GameError(str(exc)) from exc
 
@@ -332,6 +334,8 @@ class CanguaRoom(Room):
             desc = "đưa ngựa về đích!"
         elif kind == "home":
             desc = f"lên bậc {res['to'][1]}"
+        elif kind == "jump":
+            desc = "đổ 1, nhảy tới cửa chuồng"
         else:
             desc = f"tiến {res['dice']} ô"
         if res["kick"] is not None:

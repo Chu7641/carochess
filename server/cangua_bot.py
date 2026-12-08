@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import traceback
 from typing import Any
 
 from cangua_game import choose_move
@@ -45,3 +46,7 @@ class CanguaBotDriver(ThreadedBotDriver):
         except GameError as exc:
             # Như các bot khác: không để lỗi thoát khỏi callback (bot sẽ treo); _on_done sync() tính lại từ trạng thái mới.
             self.log.warning("Bot cờ cá ngựa đi không hợp lệ: %s", exc)
+        except Exception:
+            # Lỗi lập trình (vd sai chữ ký hàm): thử lại chỉ lặp lỗi mãi. Dừng bot và báo trong phòng
+            # bằng cơ chế _on_error của lớp chung thay vì đứng im không ai biết.
+            self._on_error(traceback.format_exc())
