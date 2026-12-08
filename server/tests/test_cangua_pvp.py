@@ -207,3 +207,49 @@ def test_cangua_challenge_creates_2p_red_yellow_room(client):
         assert st_a["activeColors"] == [RED, YELLOW]
         assert st_a["you"] == RED and st_b["you"] == YELLOW
         assert st_a["turnSeconds"] == 15
+
+
+def test_cangua_pvp_disconnect_unlimited_time_counts_as_abandon(client, monkeypatch):
+    """Không giới hạn thời gian mà đối thủ đóng tab/rớt mạng: quá thời gian chờ thì bị tính bỏ cuộc,
+    không để ván treo mãi. Vào lại kịp thì không sao."""
+    import time
+
+    import server.cangua_room as cangua_room
+
+    p1 = account(client, "cgd_1")
+    p2 = account(client, "cgd_2")
+    with client.websocket_connect("/ws", headers=p1) as a:
+        receive_until(a, lambda m: m["type"] == "chat_history")
+        a.send_json({"type": "create", "game": "cangua", "mode": "pvp", "players": 2, "turnSeconds": 0})
+        code = state_where(a, lambda r: r["game"] == "cangua")["code"]
+        room = hub.rooms[code]
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(a, lambda r: not r["waiting"])
+            a.send_json({"type": "ready"})
+            b.send_json({"type": "ready"})
+            st = state_where(a, lambda r: r["started"])
+            assert st["turnSeconds"] == 0 and st["turnLeft"] is None
+        # b đóng tab (mất kết nối, không bấm Rời phòng): chưa quá thời gian chờ thì vẫn giữ ghế.
+        state_where(a, lambda r: not r["players"][str(YELLOW)]["online"])
+        assert room.check_disconnects(time.monotonic()) is False
+        assert room.winner == 0
+
+        # b vào lại kịp -> hết đếm giờ, quá hạn cũng không bị tính.
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(b, lambda r: r["you"] == YELLOW)
+            assert room.check_disconnects(time.monotonic() + 999) is False
+            assert room.winner == 0
+
+        # b đi hẳn: vòng đồng hồ của server tự tính bỏ cuộc, Đỏ thắng, Elo được tính.
+        monkeypatch.setattr(cangua_room, "DISCONNECT_GRACE", 0.2)
+        st = state_where(a, lambda r: r["winner"] != 0)
+        assert st["winner"] == RED
+        assert YELLOW in st["abandoned"]
+        assert any("mất kết nối" in line for line in st["log"])
+        assert client.get("/api/me", headers=p1).json()["elos"]["cangua"] > 1000
+        assert client.get("/api/me", headers=p2).json()["elos"]["cangua"] < 1000

@@ -10,6 +10,7 @@ from caro_game import EMPTY, LEVELS, O, WIN_LENGTH, X, SearchResult, winning_lin
 
 MIN_SIZE, MAX_SIZE = 9, 50
 TURN_SECONDS = 30  # đấu người: hết giờ của lượt thì bị tính thua
+DISCONNECT_GRACE = 60  # đấu người: mất kết nối quá chừng này giây giữa ván thì xử thua / nhả ghế
 VALID_TURN_SECONDS = {15, 30, 60, 120, 0}  # 0 = không giới hạn thời gian
 MODES = ("pvp", "bot")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bỏ I, O, 0, 1 cho dễ đọc
@@ -79,6 +80,7 @@ class Room:
         self.turn_seconds = TURN_SECONDS
         self.turn_deadline = None  # time.monotonic() lúc lượt hiện tại hết giờ
         self._clock_key = None
+        self.offline_since: dict[int, float] = {}
 
     def __init__(self, code, mode, rows=15, cols=15, strict=False, level=1, human_side=X):
         if mode not in MODES:
@@ -136,6 +138,7 @@ class Room:
         self.ready = set()   # đấu người: các bên đã bấm "Sẵn sàng"
         self.started = self.mode == "bot"  # đấu người: bắt đầu khi cả hai sẵn sàng
         self.rated = False   # đã tính elo cho ván này chưa
+        self.offline_since = {}
         for seat in self.seats.values():
             if seat is not None:
                 seat.elo_delta = None
@@ -241,6 +244,33 @@ class Room:
                 and not self.waiting and self.history):
             self.winner, self.win_line, self.request = 3 - side, [], None
             self.notice = f"{self.seats[side].name} {reason}, bị tính thua."
+
+    def _track_disconnects(self) -> bool:
+        return self.mode == "pvp" and self.winner == EMPTY and not self.waiting and self.started
+
+    def check_disconnects(self, now: float) -> bool:
+        """Gọi định kỳ: mất kết nối quá DISCONNECT_GRACE giây giữa ván thì xử thua (hoặc nhả ghế nếu chưa có nước)."""
+        if not self._track_disconnects():
+            self.offline_since.clear()
+            return False
+        changed = False
+        for side, seat in list(self.seats.items()):
+            if seat is None or seat.online > 0:
+                self.offline_since.pop(side, None)
+                continue
+            since = self.offline_since.setdefault(side, now)
+            if now - since >= DISCONNECT_GRACE and self.winner == EMPTY:
+                self.offline_since.pop(side, None)
+                if self.history:
+                    self.forfeit(side, f"mất kết nối quá {DISCONNECT_GRACE} giây")
+                else:
+                    name = seat.name
+                    self.seats[side] = None
+                    self.request = None
+                    self.seat_freed(side)
+                    self.notice = f"{name} mất kết nối quá {DISCONNECT_GRACE} giây, đã nhả ghế."
+                changed = True
+        return changed
 
     def _ask(self, side, kind):
         request = self.request

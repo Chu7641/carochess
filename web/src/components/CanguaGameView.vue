@@ -105,6 +105,13 @@ watch(() => [room.value?.dice, room.value?.log?.length], ([dice]) => {
   rollTimer = setTimeout(() => { rolling.value = false }, 260)
 })
 
+// Xúc xắc hiện số (màu người vừa đổ) khi số đó chưa dùng để đi — kể cả lúc đổ ra mà không đi được.
+// Đi xong (kể cả được thêm lượt vì đổ 6) thì về "?" màu đội tới lượt.
+const showDiceFace = computed(() => !!room.value?.dice && !room.value.diceUsed)
+const diceColor = computed(() =>
+  showDiceFace.value && room.value?.diceColor ? room.value.diceColor : room.value?.current
+)
+
 watch(() => room.value?.notice, (notice) => {
   if (notice && !room.value?.winner) showInfo(notice)
 })
@@ -315,7 +322,7 @@ const status = computed(() => {
             :key="`tg-${t.key}`"
             type="button"
             class="cg-target"
-            :class="{ 'cg-target-kick': t.kick }"
+            :class="[`cg-target-c${room.current}`, { 'cg-target-kick': t.kick }]"
             :style="{ gridRow: t.row + 1, gridColumn: t.col + 1 }"
             :title="t.kick ? 'Đá ngựa đối thủ!' : 'Đi tới ô này'"
             @click="onTargetClick(t)"
@@ -345,8 +352,9 @@ const status = computed(() => {
 
       <!-- Xúc xắc + nút đổ -->
       <div class="cg-dice-box">
-        <div class="cg-dice" :class="{ 'cg-dice-rolling': rolling }" :aria-label="`Xúc xắc ${room.dice || ''}`">
-          <template v-if="room.dice">
+        <div class="cg-dice" :class="[`cg-dice-c${diceColor}`, { 'cg-dice-rolling': rolling }]"
+             :aria-label="`Xúc xắc ${showDiceFace ? room.dice : ''}`">
+          <template v-if="showDiceFace">
             <span
               v-for="slot in 9"
               :key="slot"
@@ -421,7 +429,7 @@ const status = computed(() => {
         Ván đấu người tính elo theo thứ hạng.
         <template v-if="room.turnSeconds === 0">Không giới hạn thời gian.</template>
         <template v-else>Mỗi lượt {{ room.turnSeconds ?? 30 }} giây (hết giờ máy đi giúp; 3 lần liên tiếp bị tính bỏ cuộc).</template>
-        Rời phòng giữa ván bị tính bỏ cuộc.
+        Rời phòng giữa ván, hoặc mất kết nối quá 60 giây, bị tính bỏ cuộc.
       </p>
       <CompactButtons />
     </aside>
@@ -553,20 +561,29 @@ const status = computed(() => {
 }
 
 .cg-target {
+  --cg-team: var(--green);
   z-index: 2;
   margin: 8%;
   border-radius: 50%;
-  border: 3px dashed var(--green);
-  background: rgb(56 126 87 / 0.16);
+  border: 3px dashed var(--cg-team);
+  background: color-mix(in srgb, var(--cg-team) 16%, transparent);
   cursor: pointer;
   padding: 0;
   min-width: 0;
   min-height: 0;
 }
 
+/* Vòng ô đích cùng màu đội đang đi. */
+.cg-target-c1 { --cg-team: var(--cg-red); }
+.cg-target-c2 { --cg-team: var(--cg-green); }
+.cg-target-c3 { --cg-team: var(--cg-yellow); }
+.cg-target-c4 { --cg-team: var(--cg-blue); }
+
+/* Đá ngựa: vẫn màu đội, nhưng viền liền dày + nền đậm hơn để phân biệt với ô trống. */
 .cg-target.cg-target-kick {
-  border-color: var(--red);
-  background: rgb(184 72 62 / 0.22);
+  margin: 2%;
+  border: 4px solid var(--cg-team);
+  background: color-mix(in srgb, var(--cg-team) 30%, transparent);
 }
 
 .cg-horse-wrap {
@@ -584,6 +601,11 @@ const status = computed(() => {
 
 .cg-horse-wrap.cg-horse-movable {
   cursor: pointer;
+}
+
+/* Ngựa không đi được (vd ngựa đối thủ) không chặn chuột: bấm xuyên xuống vòng "đá ngựa" bên dưới. */
+.cg-horse-wrap:not(.cg-horse-movable) {
+  pointer-events: none;
 }
 
 .cg-horse {
@@ -631,6 +653,21 @@ const status = computed(() => {
   place-items: center;
   transition: transform 0.15s;
 }
+
+/* Xúc xắc cùng màu với đội đang tới lượt (đang đổ / vừa đổ) để dễ phân biệt.
+   Màu lặp lại giá trị của .cg-board-shell vì xúc xắc nằm ở thanh bên, ngoài khung bàn. */
+.cg-dice.cg-dice-c1 { background: #d64541; border-color: #a8322f; }
+.cg-dice.cg-dice-c2 { background: #2e9e5b; border-color: #1f7442; }
+.cg-dice.cg-dice-c3 { background: #e0a81c; border-color: #b08313; }
+.cg-dice.cg-dice-c4 { background: #3474c4; border-color: #245797; }
+.cg-dice-c1 .cg-pip.cg-pip-on,
+.cg-dice-c2 .cg-pip.cg-pip-on,
+.cg-dice-c4 .cg-pip.cg-pip-on { background: #fff; }
+.cg-dice-c3 .cg-pip.cg-pip-on { background: #2b2a27; } /* nền vàng: chấm tối mới dễ đọc */
+.cg-dice-c1 .cg-dice-idle,
+.cg-dice-c2 .cg-dice-idle,
+.cg-dice-c4 .cg-dice-idle { color: #fff; }
+.cg-dice-c3 .cg-dice-idle { color: #2b2a27; }
 
 .cg-dice.cg-dice-rolling {
   transform: rotate(-12deg) scale(1.08);

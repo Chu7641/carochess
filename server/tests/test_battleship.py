@@ -518,6 +518,77 @@ def test_battleship_pvp_reconnect_keeps_seat(client):
         assert joined["side"] == 1
         st = state_where(a2, lambda r: r.get("phase") == "placing")
         assert 1 in st.get("placed", [])
+
+
+def test_battleship_pvp_disconnect_unlimited_time_loses_and_updates_elo(client, monkeypatch):
+    import time
+
+    import server.game as game_mod
+    from server.app import hub
+
+    p1 = account(client, "bsd_1")
+    p2 = account(client, "bsd_2")
+    with client.websocket_connect("/ws", headers=p1) as a:
+        receive_until(a, lambda m: m["type"] == "chat_history")
+        a.send_json({"type": "create", "game": "battleship", "mode": "pvp", "side": 1, "turnSeconds": 0})
+        code = state_where(a, lambda r: r["game"] == "battleship")["code"]
+        room = hub.rooms[code]
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(a, lambda r: not r["waiting"])
+            a.send_json({"type": "place_ships", "random": True})
+            b.send_json({"type": "place_ships", "random": True})
+            st = state_where(a, lambda r: r["phase"] == "playing")
+            assert st["turnSeconds"] == 0 and st["turnLeft"] is None
+            a.send_json({"type": "fire", "r": 0, "c": 0})
+            state_where(b, lambda r: r["moves"] == 1)
+
+        state_where(a, lambda r: not r["players"]["2"]["online"])
+        assert room.check_disconnects(time.monotonic()) is False
+        assert room.winner == 0
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(b, lambda r: r["you"] == 2)
+            assert room.check_disconnects(time.monotonic() + 999) is False
+            assert room.winner == 0
+
+        monkeypatch.setattr(game_mod, "DISCONNECT_GRACE", 0.2)
+        st = state_where(a, lambda r: r["winner"] != 0)
+        assert st["winner"] == 1
+        assert "mất kết nối" in st["notice"]
+        assert client.get("/api/me", headers=p1).json()["elos"]["battleship"] > 1000
+        assert client.get("/api/me", headers=p2).json()["elos"]["battleship"] < 1000
+
+
+def test_battleship_pvp_disconnect_during_placing_frees_seat_no_elo(client, monkeypatch):
+    import server.game as game_mod
+
+    p1 = account(client, "bsdp_1")
+    p2 = account(client, "bsdp_2")
+    with client.websocket_connect("/ws", headers=p1) as a:
+        receive_until(a, lambda m: m["type"] == "chat_history")
+        a.send_json({"type": "create", "game": "battleship", "mode": "pvp", "side": 1, "turnSeconds": 0})
+        code = state_where(a, lambda r: r["game"] == "battleship")["code"]
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(a, lambda r: not r["waiting"])
+            a.send_json({"type": "place_ships", "random": True})
+            state_where(a, lambda r: 1 in r.get("placed", []))
+
+        # b mất kết nối trong lúc xếp tàu -> quá hạn nhả ghế, không đổi elo
+        monkeypatch.setattr(game_mod, "DISCONNECT_GRACE", 0.2)
+        st = state_where(a, lambda r: r["waiting"])
+        assert st["winner"] == 0
+        assert st["phase"] == "placing"
+        assert st["players"]["2"] is None
+        assert client.get("/api/me", headers=p1).json()["elos"]["battleship"] == 1000
+        assert client.get("/api/me", headers=p2).json()["elos"]["battleship"] == 1000
         assert st.get("myFleet") is not None
         assert len(st["myFleet"]["ships"]) == 5
 

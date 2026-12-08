@@ -342,3 +342,74 @@ def test_bot_moves_first_when_human_is_o(client):
 def test_caro_snapshot_names_its_game():
     assert Room("TEST", "pvp").snapshot()["game"] == "caro"
 
+
+def test_caro_pvp_disconnect_unlimited_time_loses_and_updates_elo(client, monkeypatch):
+    import time
+
+    import server.game as game_mod
+    from server.app import hub
+
+    p1 = account(client, "cd_1")
+    p2 = account(client, "cd_2")
+    with client.websocket_connect("/ws", headers=p1) as a:
+        receive_until(a, lambda m: m["type"] == "chat_history")
+        a.send_json({"type": "create", "mode": "pvp", "rows": 9, "cols": 9, "turnSeconds": 0})
+        code = state_where(a, lambda r: r["game"] == "caro")["code"]
+        room = hub.rooms[code]
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(a, lambda r: not r["waiting"])
+            st = start(a, b)
+            assert st["turnSeconds"] == 0 and st["turnLeft"] is None
+            a.send_json({"type": "move", "r": 4, "c": 4})
+            state_where(b, lambda r: r["moves"] == 1)
+
+        # b đóng tab giữa ván: chưa quá hạn thì chưa xử
+        state_where(a, lambda r: not r["players"][str(O)]["online"])
+        assert room.check_disconnects(time.monotonic()) is False
+        assert room.winner == 0
+
+        # b vào lại kịp -> hủy đếm giờ, quá hạn cũng không xử
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(b, lambda r: r["you"] == O)
+            assert room.check_disconnects(time.monotonic() + 999) is False
+            assert room.winner == 0
+
+        # b đi hẳn: quá hạn -> a thắng và elo cập nhật
+        monkeypatch.setattr(game_mod, "DISCONNECT_GRACE", 0.2)
+        st = state_where(a, lambda r: r["winner"] != 0)
+        assert st["winner"] == X
+        assert "mất kết nối" in st["notice"]
+        assert client.get("/api/me", headers=p1).json()["elos"]["caro"] > 1000
+        assert client.get("/api/me", headers=p2).json()["elos"]["caro"] < 1000
+
+
+def test_caro_pvp_disconnect_before_first_move_frees_seat_no_elo(client, monkeypatch):
+    import server.game as game_mod
+
+    p1 = account(client, "cd0_1")
+    p2 = account(client, "cd0_2")
+    with client.websocket_connect("/ws", headers=p1) as a:
+        receive_until(a, lambda m: m["type"] == "chat_history")
+        a.send_json({"type": "create", "mode": "pvp", "rows": 9, "cols": 9, "turnSeconds": 0})
+        code = state_where(a, lambda r: r["game"] == "caro")["code"]
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(a, lambda r: not r["waiting"])
+            start(a, b)
+
+        # Ván đã bắt đầu nhưng chưa có nước đi nào -> quá hạn thì nhả ghế, không đổi elo
+        monkeypatch.setattr(game_mod, "DISCONNECT_GRACE", 0.2)
+        st = state_where(a, lambda r: r["waiting"])
+        assert st["winner"] == 0
+        assert st["started"] is False
+        assert st["players"][str(O)] is None
+        assert client.get("/api/me", headers=p1).json()["elos"]["caro"] == 1000
+        assert client.get("/api/me", headers=p2).json()["elos"]["caro"] == 1000
+

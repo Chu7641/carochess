@@ -236,8 +236,8 @@ const status = computed(() => {
 
       <p v-if="!isBot && you" class="small muted">
         Ván đấu người được tính elo.
-        <template v-if="room.turnSeconds === 0">Không giới hạn thời gian; rời phòng hoặc</template>
-        <template v-else>Mỗi lượt có {{ room.turnSeconds ?? 30 }} giây; hết giờ, rời phòng hoặc</template>
+        <template v-if="room.turnSeconds === 0">Không giới hạn thời gian; rời phòng, mất kết nối quá 60 giây hoặc</template>
+        <template v-else>Mỗi lượt có {{ room.turnSeconds ?? 30 }} giây; hết giờ, rời phòng, mất kết nối quá 60 giây hoặc</template>
         bấm "Ván mới" khi ván chưa xong thì bị tính thua. Bắn trúng được bắn tiếp. Sau mỗi ván hai bên đổi bên.
       </p>
       <p v-else-if="isBot" class="small muted">

@@ -80,3 +80,44 @@ def test_go_bot_replies(client):
         room = state_where(ws, lambda r: r["moves"] == 2)
         assert room["current"] == 1 and not room["botThinking"]
 
+
+def test_go_pvp_disconnect_unlimited_time_loses_and_updates_elo(client, monkeypatch):
+    import server.game as game_mod
+    from server.app import hub
+    from server.tests.conftest import start
+
+    p1 = account(client, "gd_1")
+    p2 = account(client, "gd_2")
+    with client.websocket_connect("/ws", headers=p1) as a:
+        receive_until(a, lambda m: m["type"] == "chat_history")
+        a.send_json({"type": "create", "game": "go", "mode": "pvp", "size": 9, "turnSeconds": 0})
+        code = state_where(a, lambda r: r["game"] == "go")["code"]
+        room = hub.rooms[code]
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(a, lambda r: not r["waiting"])
+            st = start(a, b)
+            assert st["turnSeconds"] == 0 and st["turnLeft"] is None
+            a.send_json({"type": "move", "r": 4, "c": 4})
+            state_where(b, lambda r: r["moves"] == 1)
+
+        state_where(a, lambda r: not r["players"]["2"]["online"])
+        assert room.check_disconnects(time.monotonic()) is False
+        assert room.winner == 0
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(b, lambda r: r["you"] == 2)
+            assert room.check_disconnects(time.monotonic() + 999) is False
+            assert room.winner == 0
+
+        monkeypatch.setattr(game_mod, "DISCONNECT_GRACE", 0.2)
+        st = state_where(a, lambda r: r["winner"] != 0)
+        assert st["winner"] == 1
+        assert "mất kết nối" in st["notice"]
+        assert client.get("/api/me", headers=p1).json()["elos"]["go"] > 1000
+        assert client.get("/api/me", headers=p2).json()["elos"]["go"] < 1000
+

@@ -337,3 +337,44 @@ def test_xiangqi_room_list_includes_game(client):
         assert len(xq_rooms) == 1
         assert xq_rooms[0]["game"] == "xiangqi"
 
+
+def test_xiangqi_pvp_disconnect_unlimited_time_loses_and_updates_elo(client, monkeypatch):
+    import time
+
+    import server.game as game_mod
+
+    p1 = account(client, "xqd_1")
+    p2 = account(client, "xqd_2")
+    with client.websocket_connect("/ws", headers=p1) as a:
+        receive_until(a, lambda m: m["type"] == "chat_history")
+        a.send_json({"type": "create", "game": "xiangqi", "mode": "pvp", "side": 1, "turnSeconds": 0})
+        code = state_where(a, lambda r: r["game"] == "xiangqi")["code"]
+        room = hub.rooms[code]
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(a, lambda r: not r["waiting"])
+            st = start(a, b)
+            assert st["turnSeconds"] == 0 and st["turnLeft"] is None
+            a.send_json({"type": "move_piece", "fr": 7, "fc": 1, "tr": 7, "tc": 4})
+            state_where(b, lambda r: r["moves"] == 1)
+
+        state_where(a, lambda r: not r["players"]["2"]["online"])
+        assert room.check_disconnects(time.monotonic()) is False
+        assert room.winner == 0
+
+        with client.websocket_connect("/ws", headers=p2) as b:
+            receive_until(b, lambda m: m["type"] == "chat_history")
+            b.send_json({"type": "join", "room": code})
+            state_where(b, lambda r: r["you"] == 2)
+            assert room.check_disconnects(time.monotonic() + 999) is False
+            assert room.winner == 0
+
+        monkeypatch.setattr(game_mod, "DISCONNECT_GRACE", 0.2)
+        st = state_where(a, lambda r: r["winner"] != 0)
+        assert st["winner"] == 1
+        assert "mất kết nối" in st["notice"]
+        assert client.get("/api/me", headers=p1).json()["elos"]["xiangqi"] > 1000
+        assert client.get("/api/me", headers=p2).json()["elos"]["xiangqi"] < 1000
+

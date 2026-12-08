@@ -146,6 +146,8 @@ class CanguaGame:
         self.current: int = self.active_colors[0]
         self.phase: str = "roll"  # "roll" | "move" | "done"
         self.dice: int | None = None
+        self.dice_color: int | None = None  # màu vừa đổ ra self.dice
+        self.dice_used: bool = False  # số đó đã dùng để đi ngựa chưa (giao diện: dùng rồi thì hiện "?")
         self.reroll_streak: int = 0
         self.ranks: list[int] = []
         self.winner: int = 0
@@ -191,6 +193,8 @@ class CanguaGame:
             raise ValueError("Chưa đến bước đổ xúc xắc.")
         d = rng.randint(1, 6) if rng is not None else secrets.randbelow(6) + 1
         self.dice = d
+        self.dice_color = self.current
+        self.dice_used = False
         self.phase = "move"
         return d
 
@@ -384,6 +388,7 @@ class CanguaGame:
                     self.horses[kicked][oh] = ("yard",)
 
         self.reroll_streak = 0
+        self.dice_used = True
         result = dict(chosen)
         result["color"] = c
         result["dice"] = self.dice

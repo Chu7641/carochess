@@ -202,6 +202,10 @@ class BattleshipRoom(Room):
         loser_name = loser_seat.name if loser_seat else f"Bên {loser}"
         self.notice = f"{loser_name} hết thời gian, bị tính thua."
 
+    def _track_disconnects(self) -> bool:
+        """Hải chiến theo dõi mất kết nối cả trong giai đoạn xếp tàu (để không treo khi đối thủ rời tab)."""
+        return self.mode == "pvp" and self.winner == 0 and not self.waiting
+
     def forfeit(self, side: int, reason: str):
         """Bỏ ván đấu người đang dở: bên bỏ bị tính thua."""
         if (

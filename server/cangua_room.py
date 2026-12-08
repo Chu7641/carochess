@@ -17,7 +17,7 @@ from cangua_game import (
     choose_move,
     pos_to_dict,
 )
-from server.game import GameError, Room, Seat, clean_name
+from server.game import DISCONNECT_GRACE, GameError, Room, Seat, clean_name
 
 RANK_WORDS = {1: "nhất", 2: "nhì", 3: "ba", 4: "bét"}
 
@@ -115,6 +115,7 @@ class CanguaRoom(Room):
         self.ready = set()
         self.abandoned: list[int] = []
         self.timeout_streaks: dict[int, int] = {c: 0 for c in self.active_colors}
+        self.offline_since: dict[int, float] = {}
         self.started = self.mode == "bot"
         self.rated = False
         self.log: list[str] = []
@@ -246,6 +247,25 @@ class CanguaRoom(Room):
             self._add_log(f"{self._seat_name(c)} hết giờ, máy đi giúp.")
 
         self._sync_from_engine()
+
+    def check_disconnects(self, now: float) -> bool:
+        """Gọi định kỳ: ai mất kết nối quá DISCONNECT_GRACE giây giữa ván thì bị tính bỏ cuộc.
+        Trả True nếu có thay đổi."""
+        if self.mode != "pvp" or not self.started or self.winner != 0:
+            self.offline_since.clear()
+            return False
+        changed = False
+        for c in self.active_colors:
+            seat = self.seats.get(c)
+            if seat is None or seat.online > 0 or c in self.engine.ranks:
+                self.offline_since.pop(c, None)
+                continue
+            since = self.offline_since.setdefault(c, now)
+            if now - since >= DISCONNECT_GRACE and self.winner == 0:
+                self.offline_since.pop(c, None)
+                self._abandon(c, f"mất kết nối quá {DISCONNECT_GRACE} giây")
+                changed = True
+        return changed
 
     def forfeit(self, side: int | None, reason: str):
         # Không bỏ cuộc khi bấm "Ván mới" giữa ván (restart sẽ chặn bằng GameError).
@@ -394,6 +414,8 @@ class CanguaRoom(Room):
             },
             "phase": self.engine.phase,
             "dice": self.engine.dice,
+            "diceColor": self.engine.dice_color,
+            "diceUsed": self.engine.dice_used,
             "legalMoves": legal,
             "finished": {str(c): self.engine.finished_count(c) for c in self.active_colors},
             "ranks": public_ranks,

@@ -217,6 +217,9 @@ class Hub:
             if room.turn_deadline is not None and now >= room.turn_deadline:
                 room.timeout()
                 self.changed(room)
+            check = getattr(room, "check_disconnects", None)
+            if check is not None and check(now):
+                self.changed(room)  # changed() tính elo nếu ván vừa kết thúc
 
     def cleanup(self):
         now = time.monotonic()
