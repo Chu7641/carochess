@@ -13,19 +13,33 @@ from server.game import GameError
 
 
 class CanguaBotDriver(ThreadedBotDriver):
-    """Mỗi bước (đổ xúc xắc / chọn ngựa) chờ ~0,8 giây để người chơi kịp theo dõi."""
+    """Mỗi bước (đổ xúc xắc / chọn ngựa) chờ ~0,8 giây để người chơi kịp theo dõi.
+    Bước ngay sau một lần đổ (đi ngựa, hoặc lượt sau khi đổ không đi được) chờ lâu hơn
+    để xúc xắc 3D trên giao diện lăn xong rồi mới đi / chuyển lượt."""
 
     name = "cờ cá ngựa"
     log = logging.getLogger("cangua.bot")
     step_delay: float = 0.8
+    after_roll_factor: float = 2.75  # 0,8 x 2,75 = 2,2 giây: vừa đổ xong, chờ xúc xắc dừng rồi mới đi ngựa
+    no_move_factor: float = 3.25  # 0,8 x 3,25 = 2,6 giây: đổ ra không đi được, để mọi người kịp thấy số rồi mới đổ tiếp
 
     def make_input(self) -> Any:
         room = self.room
-        return (room.engine.clone(), room.level, room.engine.phase, room.current)
+        engine = room.engine
+        # Có số chưa dùng = bước trước là một lần đổ (vừa đổ xong, hoặc đổ ra không đi được).
+        after_roll = engine.dice is not None and not engine.dice_used
+        if not after_roll:
+            factor = 1.0
+        elif engine.phase == "roll":
+            factor = self.no_move_factor  # số chưa dùng mà đã sang bước đổ = vừa đổ ra không đi được
+        else:
+            factor = self.after_roll_factor
+        return (engine.clone(), room.level, engine.phase, room.current, factor)
 
     def compute(self, data: Any, cancel_event: threading.Event) -> Any:
-        engine_copy, level, phase, color = data
-        if cancel_event.wait(self.step_delay):
+        engine_copy, level, phase, color, factor = data
+        delay = self.step_delay * factor
+        if cancel_event.wait(delay):
             return None
         if phase == "roll":
             return ("roll", color)

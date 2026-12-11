@@ -87,6 +87,12 @@ YARD_COORDS: dict[int, tuple[tuple[int, int], ...]] = {
 }
 
 
+# Bảng 20 ô cho lần đổ khi mọi ngựa còn trong chuồng: mặt 1–5 mỗi mặt 3 ô (15%), mặt 6 có 5 ô (25%).
+# 6 ô đầu giữ đúng 1..6 để bốc ô thứ v (v < 6) vẫn ra v + 1 như cách đổ thường.
+_BOOSTED_SIX_FACES = [1, 2, 3, 4, 5, 6] + [1, 2, 3, 4, 5] * 2 + [6] * 4
+assert len(_BOOSTED_SIX_FACES) == 20
+
+
 def track_index(color: int, dist: int) -> int:
     return (START_INDEX[color] + dist) % TRACK_LEN
 
@@ -186,12 +192,22 @@ class CanguaGame:
                     return other
         return None
 
+    def _all_in_yard(self, color: int) -> bool:
+        """Không có ngựa nào đang ngoài bàn (đường đi / bậc về đích), còn ít nhất một ngựa trong chuồng."""
+        horses = self.horses[color]
+        return any(p[0] == "yard" for p in horses) and not any(p[0] in ("track", "home") for p in horses)
+
     def roll(self, rng: random.Random | None = None) -> int:
         if self.is_over:
             raise ValueError("Ván cờ đã kết thúc.")
         if self.phase != "roll":
             raise ValueError("Chưa đến bước đổ xúc xắc.")
-        d = rng.randint(1, 6) if rng is not None else secrets.randbelow(6) + 1
+        if self._all_in_yard(self.current):
+            # Chưa có ngựa nào ngoài chuồng: tăng nhẹ tỉ lệ ra 6 (25% thay vì 1/6) để đỡ ngồi chờ lâu.
+            v = rng.randrange(20) if rng is not None else secrets.randbelow(20)
+            d = _BOOSTED_SIX_FACES[v]
+        else:
+            d = rng.randint(1, 6) if rng is not None else secrets.randbelow(6) + 1
         self.dice = d
         self.dice_color = self.current
         self.dice_used = False

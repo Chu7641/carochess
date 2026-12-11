@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@3d-dice/dice-box-threejs": "^0.0.12",
     "emoji-picker-element": "1.29.1",
     "emoji-picker-element-data": "1.8.0",
     "vue": "^3.5.44"

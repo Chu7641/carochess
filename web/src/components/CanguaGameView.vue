@@ -1,12 +1,15 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { leaveRoom, moveHorse, rollDice, showInfo, toggleReady } from '../game.js'
+import { playDiceRoll } from '../alerts.js'
 import { useRoomView } from '../room.js'
 import PlayerList from './room/PlayerList.vue'
 import InviteBox from './room/InviteBox.vue'
 import ResultPopup from './room/ResultPopup.vue'
 import CompactBar from './room/CompactBar.vue'
 import CompactButtons from './room/CompactButtons.vue'
+import CanguaDice from './CanguaDice.vue'
+import CanguaDiceOverlay from './CanguaDiceOverlay.vue'
 
 const COLOR_META = {
   1: { name: 'Đỏ', short: 'Đ', dot: 'red' },
@@ -50,18 +53,8 @@ const YARD_SPOTS = [
   { color: 4, cells: [[10, 1], [10, 4], [13, 1], [13, 4]] },
 ]
 
-// Vị trí chấm của mặt xúc xắc 1..6 trên lưới 3×3 (chỉ số 0..8).
-const DICE_PIPS = {
-  1: [4],
-  2: [2, 6],
-  3: [2, 4, 6],
-  4: [0, 2, 6, 8],
-  5: [0, 2, 4, 6, 8],
-  6: [0, 2, 3, 5, 6, 8],
-}
-
 const {
-  room,
+  room: liveRoom,
   you,
   isBot,
   playing,
@@ -95,36 +88,108 @@ const {
   },
 })
 
-const rolling = ref(false)
-let rollTimer = null
+const rollSeq = ref(0)
 
-watch(() => [room.value?.dice, room.value?.log?.length], ([dice]) => {
-  if (!dice) return
-  rolling.value = true
-  clearTimeout(rollTimer)
-  rollTimer = setTimeout(() => { rolling.value = false }, 260)
-})
+// Trong lúc xúc xắc 3D lăn, màn hình giữ trạng thái lúc vừa đổ (lượt vẫn là người đổ, chưa hiện số 2D);
+// xúc xắc dừng thì mới chuyển sang trạng thái mới nhất của server (hiện số / chuyển lượt).
+const diceRolling = ref(false)
+// Xúc xắc 3D chạy được thì nó nằm luôn trên bàn, bỏ ô xúc xắc 2D; không chạy được (máy không có WebGL,
+// bàn quá nhỏ, giảm chuyển động) thì hiện lại ô 2D ở thanh bên làm dự phòng.
+const dice3d = ref(true)
+const heldRoom = ref(null)
+let rollingFallback = null
+let pendingNotice = ''
+const room = computed(() => (diceRolling.value && heldRoom.value ? heldRoom.value : liveRoom.value))
+
+function startFlash() {
+  const r = liveRoom.value
+  clearTimeout(flashTimer)
+  flashFace.value = !!r?.dice && !r.diceUsed && r.phase === 'roll'
+  if (flashFace.value) flashTimer = setTimeout(() => { flashFace.value = false }, 1200)
+}
+
+function onDiceSettled() {
+  clearTimeout(rollingFallback)
+  if (!diceRolling.value) return
+  diceRolling.value = false
+  heldRoom.value = null
+  startFlash() // đổ ra mà không đi được: giờ mới lóe số 2D
+  if (pendingNotice && !liveRoom.value?.winner) showInfo(pendingNotice)
+  pendingNotice = ''
+}
 
 // Xúc xắc hiện số (màu người vừa đổ) khi đang chọn ngựa.
 // Đổ ra mà không đi được (mất lượt / phải đổ lại): chỉ lóe số ~1,2 giây rồi về "?".
 // Đi xong (kể cả được thêm lượt vì đổ 6) thì về "?" màu đội tới lượt.
 const flashFace = ref(false)
 let flashTimer = null
-watch(() => [room.value?.dice, room.value?.log?.length], () => {
-  const r = room.value
+let prevRollSnap = null
+
+watch(liveRoom, (r) => {
+  if (!r) {
+    clearTimeout(rollingFallback)
+    diceRolling.value = false
+    heldRoom.value = null
+    clearTimeout(flashTimer)
+    flashFace.value = false
+    prevRollSnap = null
+    return
+  }
+
+  const logKey = (r.log || []).join('\n')
+  const sameRoom = prevRollSnap && prevRollSnap.code === r.code
+  // Nhận biết "lượt đổ mới": có số, chưa dùng (!diceUsed), và hoặc trước đó đã dùng/chưa có số,
+  // hoặc (khi lượt trước không đi được) một trong (dice, diceColor, log) đổi. Không lăn khi chỉ đi ngựa.
+  const isNewRoll =
+    !!r.dice &&
+    !r.diceUsed &&
+    sameRoom &&
+    (
+      prevRollSnap.diceUsed ||
+      !prevRollSnap.dice ||
+      r.dice !== prevRollSnap.dice ||
+      r.diceColor !== prevRollSnap.diceColor ||
+      logKey !== prevRollSnap.logKey
+    )
+
+  prevRollSnap = {
+    code: r.code,
+    dice: r.dice,
+    diceColor: r.diceColor,
+    diceUsed: !!r.diceUsed,
+    logKey,
+  }
+
+  if (isNewRoll) {
+    // Giữ màn hình ở lượt của người vừa đổ cho tới khi xúc xắc 3D dừng (onDiceSettled).
+    heldRoom.value = { ...r, current: r.diceColor || r.current, botThinking: false }
+    diceRolling.value = true
+    clearTimeout(flashTimer)
+    flashFace.value = false
+    clearTimeout(rollingFallback)
+    rollingFallback = setTimeout(onDiceSettled, 4000) // phòng khi lớp 3D không báo lại
+    rollSeq.value += 1
+    playDiceRoll()
+  } else if (!r.dice || r.diceUsed) {
+    clearTimeout(flashTimer)
+    flashFace.value = false
+  }
+}, { immediate: true })
+onUnmounted(() => {
   clearTimeout(flashTimer)
-  flashFace.value = !!r?.dice && !r.diceUsed && r.phase === 'roll'
-  if (flashFace.value) flashTimer = setTimeout(() => { flashFace.value = false }, 1200)
+  clearTimeout(rollingFallback)
 })
 const showDiceFace = computed(() =>
-  !!room.value?.dice && !room.value.diceUsed && (room.value.phase === 'move' || flashFace.value)
+  !diceRolling.value && !!room.value?.dice && !room.value.diceUsed && (room.value.phase === 'move' || flashFace.value)
 )
 const diceColor = computed(() =>
   showDiceFace.value && room.value?.diceColor ? room.value.diceColor : room.value?.current
 )
 
-watch(() => room.value?.notice, (notice) => {
-  if (notice && !room.value?.winner) showInfo(notice)
+watch(() => liveRoom.value?.notice, (notice) => {
+  if (!notice) return
+  if (diceRolling.value) pendingNotice = notice // báo kết quả lượt đổ sau khi xúc xắc dừng
+  else if (!liveRoom.value?.winner) showInfo(notice)
 })
 
 const activeColors = computed(() => room.value?.activeColors || [1, 2, 3, 4])
@@ -135,11 +200,11 @@ const iAmAbandoned = computed(() =>
   you.value != null && !!room.value?.abandoned?.includes(you.value)
 )
 const canRoll = computed(() =>
-  playing.value && you.value != null && !iAmAbandoned.value &&
+  !diceRolling.value && playing.value && you.value != null && !iAmAbandoned.value &&
   room.value?.current === you.value && room.value?.phase === 'roll'
 )
 const canMove = computed(() =>
-  playing.value && you.value != null && !iAmAbandoned.value &&
+  !diceRolling.value && playing.value && you.value != null && !iAmAbandoned.value &&
   room.value?.current === you.value && room.value?.phase === 'move'
 )
 
@@ -248,6 +313,9 @@ const status = computed(() => {
     const first = ranks[0]
     return { text: `🏆 ${player(first)?.name ?? COLOR_META[first]?.name} về nhất!`, tone: 'green' }
   }
+  if (diceRolling.value) {
+    return { text: `🎲 ${COLOR_META[r.current]?.name || ''} đang đổ xúc xắc…`, tone: 'blue' }
+  }
   if (r.botThinking) {
     return { text: `Bot ${COLOR_META[r.current]?.name || ''} đang chơi…`, tone: 'blue' }
   }
@@ -353,6 +421,16 @@ const status = computed(() => {
           >
             <span class="cg-horse" :class="`cg-c-${h.color}`"></span>
           </button>
+
+          <!-- Xúc xắc 3D vật lý: lăn trong chuồng của đội đang đổ (pointer-events: none) -->
+          <CanguaDiceOverlay
+            :value="liveRoom.dice"
+            :color="liveRoom.diceColor || liveRoom.current"
+            :roll-seq="rollSeq"
+            :keep="!!liveRoom.dice && !liveRoom.diceUsed"
+            @settled="onDiceSettled"
+            @mode="(ok) => { dice3d = ok }"
+          />
         </div>
       </div>
     </div>
@@ -363,18 +441,14 @@ const status = computed(() => {
 
       <!-- Xúc xắc + nút đổ -->
       <div class="cg-dice-box">
-        <div class="cg-dice" :class="[`cg-dice-c${diceColor}`, { 'cg-dice-rolling': rolling }]"
-             :aria-label="`Xúc xắc ${showDiceFace ? room.dice : ''}`">
-          <template v-if="showDiceFace">
-            <span
-              v-for="slot in 9"
-              :key="slot"
-              class="cg-pip"
-              :class="{ 'cg-pip-on': DICE_PIPS[room.dice]?.includes(slot - 1) }"
-            ></span>
-          </template>
-          <span v-else class="cg-dice-idle">?</span>
-        </div>
+        <CanguaDice
+          v-if="!dice3d"
+          :value="room.dice"
+          :show-face="showDiceFace"
+          :color="diceColor"
+          :can-roll="canRoll"
+          @roll="rollDice"
+        />
         <div class="cg-dice-side">
           <p class="small muted cg-dice-desc">{{ diceExplain }}</p>
           <button class="btn green block" :disabled="!canRoll" @click="rollDice">
@@ -460,6 +534,7 @@ const status = computed(() => {
   --cg-yellow-soft: #fbf0cd;
   --cg-blue: #3474c4;
   --cg-blue-soft: #d5e6fb;
+  position: relative;
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
@@ -470,6 +545,7 @@ const status = computed(() => {
 }
 
 .cg-board {
+  position: relative; /* lớp xúc xắc 3D đặt tuyệt đối theo vùng chuồng trong lưới */
   display: grid;
   grid-template-columns: repeat(15, minmax(0, 1fr));
   grid-template-rows: repeat(15, minmax(0, 1fr));
@@ -648,60 +724,6 @@ const status = computed(() => {
   border-radius: 10px;
   background: var(--bg);
   border: 1px solid var(--panel-border);
-}
-
-.cg-dice {
-  width: 62px;
-  height: 62px;
-  flex: none;
-  border-radius: 12px;
-  background: var(--panel);
-  border: 2px solid var(--panel-border);
-  box-shadow: 0 3px 8px rgb(0 0 0 / 0.14);
-  padding: 8px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-  place-items: center;
-  transition: transform 0.15s;
-}
-
-/* Xúc xắc cùng màu với đội đang tới lượt (đang đổ / vừa đổ) để dễ phân biệt.
-   Màu lặp lại giá trị của .cg-board-shell vì xúc xắc nằm ở thanh bên, ngoài khung bàn. */
-.cg-dice.cg-dice-c1 { background: #d64541; border-color: #a8322f; }
-.cg-dice.cg-dice-c2 { background: #2e9e5b; border-color: #1f7442; }
-.cg-dice.cg-dice-c3 { background: #e0a81c; border-color: #b08313; }
-.cg-dice.cg-dice-c4 { background: #3474c4; border-color: #245797; }
-.cg-dice-c1 .cg-pip.cg-pip-on,
-.cg-dice-c2 .cg-pip.cg-pip-on,
-.cg-dice-c4 .cg-pip.cg-pip-on { background: #fff; }
-.cg-dice-c3 .cg-pip.cg-pip-on { background: #2b2a27; } /* nền vàng: chấm tối mới dễ đọc */
-.cg-dice-c1 .cg-dice-idle,
-.cg-dice-c2 .cg-dice-idle,
-.cg-dice-c4 .cg-dice-idle { color: #fff; }
-.cg-dice-c3 .cg-dice-idle { color: #2b2a27; }
-
-.cg-dice.cg-dice-rolling {
-  transform: rotate(-12deg) scale(1.08);
-}
-
-.cg-pip {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: transparent;
-}
-
-.cg-pip.cg-pip-on {
-  background: var(--text);
-}
-
-.cg-dice-idle {
-  grid-column: 1 / 4;
-  grid-row: 1 / 4;
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--muted);
 }
 
 .cg-dice-side {
