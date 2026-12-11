@@ -105,9 +105,20 @@ watch(() => [room.value?.dice, room.value?.log?.length], ([dice]) => {
   rollTimer = setTimeout(() => { rolling.value = false }, 260)
 })
 
-// Xúc xắc hiện số (màu người vừa đổ) khi số đó chưa dùng để đi — kể cả lúc đổ ra mà không đi được.
+// Xúc xắc hiện số (màu người vừa đổ) khi đang chọn ngựa.
+// Đổ ra mà không đi được (mất lượt / phải đổ lại): chỉ lóe số ~1,2 giây rồi về "?".
 // Đi xong (kể cả được thêm lượt vì đổ 6) thì về "?" màu đội tới lượt.
-const showDiceFace = computed(() => !!room.value?.dice && !room.value.diceUsed)
+const flashFace = ref(false)
+let flashTimer = null
+watch(() => [room.value?.dice, room.value?.log?.length], () => {
+  const r = room.value
+  clearTimeout(flashTimer)
+  flashFace.value = !!r?.dice && !r.diceUsed && r.phase === 'roll'
+  if (flashFace.value) flashTimer = setTimeout(() => { flashFace.value = false }, 1200)
+})
+const showDiceFace = computed(() =>
+  !!room.value?.dice && !room.value.diceUsed && (room.value.phase === 'move' || flashFace.value)
+)
 const diceColor = computed(() =>
   showDiceFace.value && room.value?.diceColor ? room.value.diceColor : room.value?.current
 )
@@ -581,6 +592,7 @@ const status = computed(() => {
 
 /* Đá ngựa: vẫn màu đội, nhưng viền liền dày + nền đậm hơn để phân biệt với ô trống. */
 .cg-target.cg-target-kick {
+  z-index: 4; /* nằm trên ngựa bị đá để bấm chắc chắn trúng vòng (nền trong suốt vẫn thấy ngựa) */
   margin: 2%;
   border: 4px solid var(--cg-team);
   background: color-mix(in srgb, var(--cg-team) 30%, transparent);
